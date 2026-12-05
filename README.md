@@ -23,22 +23,6 @@ This is an independent project and is not affiliated with or endorsed by Anthrop
 
 > **Status: experimental beta.** Core browser chat and research workflows are implemented, but release hardening and platform verification remain in progress. Do not rely on it for critical work or expose it publicly without an HTTPS reverse proxy and a strong access token.
 
-## Security and release fixes in this checkout
-
-The current source includes the following review fixes. These describe the files in this checkout; they do not confirm that changes have been pushed to GitHub.
-
-- **Remote API authentication:** loopback requests may omit a token only when `CLAUDEX_ACCESS_TOKEN` is unset. When a token is configured, API requests must send it even if a local reverse proxy makes the client appear to be loopback. The production bypass does not include `testclient`.
-- **Host-header validation:** FastAPI uses `TrustedHostMiddleware`. Loopback hostnames are allowed for local use and tests; configure the allowed hosts intentionally when serving through a named domain.
-- **SQLite connection cleanup:** database operations use a context helper that keeps SQLite commit/rollback behavior and closes the connection when the operation ends.
-- **Message bounds and context:** incoming messages are capped at 32,000 characters and generated answers at 64,000. Older context entries beyond 14,000 characters retain their beginning and show an omission notice.
-- **Settings errors:** failures writing the `.env` settings file return a clear server error instead of an unhandled exception. API-key test failures return a sanitized message.
-- **Configuration reads:** `.env` is loaded at startup and after settings updates, rather than on every setting lookup.
-- **Version and memory documentation:** the API version is `0.2.0`. Persistent memory currently inserts the newest 40 saved items into context; the model is instructed to use relevant ones, but the app does not rank them.
-- **SSRF protection:** fetched URLs are resolved and checked against non-public IP ranges, and redirect destinations are checked again.
-- **Automated checks:** GitHub Actions is configured to run pytest, Ruff, and the JavaScript syntax check on pushes and pull requests.
-
-These checks do not mean the project has published installers or releases. The desktop and Android clients remain experimental, and the repository does not claim physical-device or cross-platform build verification.
-
 ## Features
 
 | Area | What ClaudeX provides |
@@ -129,12 +113,21 @@ python -m pip install -r requirements.txt
 
 ### Add your NVIDIA key
 
-Start the application once and use **Settings** to paste your key, or create `.env` manually:
+Start the application once and use **Settings** to paste your key, or create `.env` manually.
+
+On Linux or macOS:
 
 ```bash
 cp .env.example .env
-nano .env
 chmod 600 .env
+nano .env
+```
+
+On Windows PowerShell:
+
+```powershell
+Copy-Item .env.example .env
+notepad .env
 ```
 
 Example:
@@ -151,12 +144,42 @@ Never publish `.env`, paste the key into a chat, commit it to Git, or put it in 
 
 ### Start ClaudeX
 
+On Linux or macOS:
+
 ```bash
 source .venv/bin/activate
 python app.py
 ```
 
-Open **http://127.0.0.1:8765** in your browser.
+On Windows PowerShell:
+
+```powershell
+.\.venv\Scripts\Activate.ps1
+python app.py
+```
+
+Open **http://127.0.0.1:8765** in your browser. If `CLAUDEX_ACCESS_TOKEN` is configured, the browser asks for it and keeps it in session storage for that tab.
+
+## Docker
+
+Build the image from the repository root:
+
+```bash
+docker build -t claudex:local .
+```
+
+Run it with persistent data, your NVIDIA key, and a unique access token (at least 32 characters):
+
+```bash
+docker run --rm -p 127.0.0.1:8765:8765 \
+  -v claudex-data:/data \
+  -e NVIDIA_API_KEY=nvapi-your-real-key \
+  -e CLAUDEX_ACCESS_TOKEN=replace-with-a-generated-token \
+  -e CLAUDEX_ALLOWED_HOSTS=localhost,127.0.0.1 \
+  claudex:local
+```
+
+Open **http://127.0.0.1:8765**. The browser will ask for the access token. The named Docker volume keeps the database and generated files when the container stops. This example publishes only on the local machine; remote access needs HTTPS and reverse-proxy configuration. Do not put real keys or tokens in a committed file.
 
 ## Desktop app (experimental; Linux and Windows)
 
@@ -209,7 +232,11 @@ Alternative:
 uvicorn app:app --host 127.0.0.1 --port 8765
 ```
 
-The server binds to `127.0.0.1` by default. Remote API requests require the configured bearer token; put remote access behind HTTPS and a carefully configured reverse proxy. Host headers are restricted to loopback hosts by default, so configure `TrustedHostMiddleware` deliberately if using a public hostname.
+The server binds to `127.0.0.1` by default. Remote API requests require the configured bearer token; put remote access behind HTTPS and a carefully configured reverse proxy. Host headers are restricted to loopback hosts by default. For a named domain, set `CLAUDEX_ALLOWED_HOSTS=localhost,127.0.0.1,example.com` in the process environment or `.env` before starting the server. Use your actual hostname and do not include a scheme or port.
+
+## Conversation context limits
+
+The full chat remains visible and stored locally. Each model request includes only the latest 26 messages; when older messages are left out, ClaudeX shows a notice in that response activity. Individual messages over 14,000 characters are shortened from the end of their context copy with an omission notice; the stored message remains unchanged.
 
 ## How persistent memory works
 

@@ -2,19 +2,32 @@ const $ = (id) => document.getElementById(id);
 const nativeFetch = window.fetch.bind(window);
 const configuredApiOrigin = localStorage.getItem('claudex_remote_url') || '';
 const configuredApiToken = localStorage.getItem('claudex_remote_token') || '';
-if (configuredApiOrigin && configuredApiToken) {
-  window.fetch = (input, init={}) => {
-    const sourceUrl = input instanceof Request ? input.url : String(input);
-    const parsed = new URL(sourceUrl, location.href);
-    if (!parsed.pathname.startsWith('/api/')) return nativeFetch(input, init);
-    const target = new URL(parsed.pathname + parsed.search, configuredApiOrigin);
-    const headers = new Headers(input instanceof Request ? input.headers : undefined);
+window.fetch = async (input, init={}) => {
+  const sourceUrl = input instanceof Request ? input.url : String(input);
+  const parsed = new URL(sourceUrl, location.href);
+  if (!parsed.pathname.startsWith('/api/')) return nativeFetch(input, init);
+  const remoteMode = Boolean(configuredApiOrigin && configuredApiToken);
+  const target = remoteMode ? new URL(parsed.pathname + parsed.search, configuredApiOrigin) : parsed;
+  const requestTemplate = input instanceof Request ? input.clone() : null;
+  const makeRequest = (token) => {
+    const headers = new Headers(requestTemplate?.headers);
     new Headers(init.headers || {}).forEach((value, key) => headers.set(key, value));
-    headers.set('Authorization', `Bearer ${configuredApiToken}`);
-    const request = input instanceof Request ? new Request(target.href, input) : target.href;
-    return nativeFetch(request, {...init, headers});
+    if (token) headers.set('Authorization', `Bearer ${token}`);
+    const requestInput = requestTemplate ? new Request(target.href, requestTemplate.clone()) : target.href;
+    return {requestInput, options: {...init, headers}};
   };
-}
+  const token = remoteMode ? configuredApiToken : sessionStorage.getItem('claudex_local_access_token');
+  let request = makeRequest(token);
+  let response = await nativeFetch(request.requestInput, request.options);
+  if (remoteMode || response.status !== 401 || target.origin !== location.origin) return response;
+  const enteredToken = window.prompt('This ClaudeX server requires an access token. Enter the server token:');
+  if (!enteredToken) return response;
+  sessionStorage.setItem('claudex_local_access_token', enteredToken.trim());
+  request = makeRequest(enteredToken.trim());
+  response = await nativeFetch(request.requestInput, request.options);
+  if (response.status === 401) sessionStorage.removeItem('claudex_local_access_token');
+  return response;
+};
 let activeConversation = null;
 let isSending = false;
 let currentAssistantText = '';
@@ -26,7 +39,7 @@ let selectedModel = '';
 let selectedEffort = 'Medium';
 let pendingAttachments = [];
 let isUploadingFiles = false;
-const MAX_USER_MESSAGE_CHARS = 1_000_000;
+const MAX_USER_MESSAGE_CHARS = 32_000;
 
 function toast(message, error=false) {
   const node=document.createElement('div');node.className='toast'+(error?' error':'');node.textContent=message;$('toastStack').appendChild(node);
@@ -57,7 +70,7 @@ function renderModelMenu(){
 }
 function closePickers(){ $('modelMenu').hidden=true;$('effortMenu').hidden=true;$('modelPicker').setAttribute('aria-expanded','false');$('effortPicker').setAttribute('aria-expanded','false'); }
 function autoResize(){const t=$('promptInput');t.style.height='auto';t.style.height=Math.min(t.scrollHeight,190)+'px';}
-function updateSendState(){const value=$('promptInput').value;const chars=Array.from(value).length;if(chars>MAX_USER_MESSAGE_CHARS){$('promptInput').value=Array.from(value).slice(0,MAX_USER_MESSAGE_CHARS).join('');toast('Messages can contain up to 1,000,000 characters.',true);}const ready=($('promptInput').value.trim().length>0||pendingAttachments.length>0)&&!isSending&&!isUploadingFiles;$('sendBtn').disabled=!ready;$('sendBtn').classList.toggle('has-text',ready);}
+function updateSendState(){const value=$('promptInput').value;const chars=Array.from(value).length;if(chars>MAX_USER_MESSAGE_CHARS){$('promptInput').value=Array.from(value).slice(0,MAX_USER_MESSAGE_CHARS).join('');toast('Messages can contain up to 32,000 characters.',true);}const ready=($('promptInput').value.trim().length>0||pendingAttachments.length>0)&&!isSending&&!isUploadingFiles;$('sendBtn').disabled=!ready;$('sendBtn').classList.toggle('has-text',ready);}
 function renderPendingAttachments(){
   const tray=$('attachmentTray');tray.innerHTML='';
   pendingAttachments.forEach(file=>{const chip=document.createElement('div');chip.className='attachment-chip';const icon=document.createElement('span');icon.className='attachment-file-icon';icon.innerHTML='<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 2.5h6l4 4v11H5zM11 2.5v4h4"/></svg>';const name=document.createElement('span');name.textContent=file.filename;name.title=file.filename;const remove=document.createElement('button');remove.type='button';remove.textContent='×';remove.title='Remove file';remove.setAttribute('aria-label','Remove '+file.filename);remove.addEventListener('click',()=>removePendingAttachment(file.id));chip.append(icon,name,remove);tray.appendChild(chip);});
@@ -363,6 +376,7 @@ async function sendMessage(options={}){
     while(true){const {value,done}=await reader.read();if(done)break;buffer+=decoder.decode(value,{stream:true});const blocks=buffer.split(/\r?\n\r?\n/);buffer=blocks.pop();
       for(const block of blocks){const line=block.split(/\r?\n/).find(part=>part.startsWith('data: '));if(!line)continue;const event=JSON.parse(line.slice(6));
         if(event.type==='status')addResearchStatus(assistant,event.label);
+        else if(event.type==='context_truncated')addResearchStatus(assistant,event.label);
         else if(event.type==='council_reviewer')handleCouncilEvent(assistant,event);
         else if(event.type==='council_complete')addResearchStatus(assistant,event.partial?`Partial Council: ${event.completed} of ${event.total} reviews completed.`:'Council reviews complete; checking their claims.');
         else if(event.type==='tool_start')startResearchTool(assistant,event);

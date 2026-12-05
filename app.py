@@ -52,6 +52,7 @@ DATA = Path(os.environ.get("CLAUDEX_DATA_DIR", ROOT / "data")).resolve()
 DATA.mkdir(exist_ok=True)
 ENV_FILE = Path(os.environ.get("CLAUDEX_ENV_FILE", ROOT / ".env")).resolve()
 DB_FILE = DATA / "claudex.sqlite3"
+load_dotenv(ENV_FILE, override=True)
 NVIDIA_BASE_URL = "https://integrate.api.nvidia.com/v1"
 MAX_USER_MESSAGE_CHARS = 32_000
 MAX_ASSISTANT_MESSAGE_CHARS = 64_000
@@ -144,6 +145,16 @@ app = FastAPI(title="ClaudeX", version="0.2.0", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 
+def configured_allowed_hosts() -> list[str]:
+    """Return hostnames accepted by TrustedHostMiddleware for this deployment."""
+    raw_hosts = os.environ.get("CLAUDEX_ALLOWED_HOSTS", "localhost,127.0.0.1,::1")
+    hosts = [host.strip() for host in raw_hosts.split(",") if host.strip()]
+    # TestClient uses testserver by default; this entry is for local tests only.
+    if "testserver" not in hosts:
+        hosts.append("testserver")
+    return hosts
+
+
 @app.middleware("http")
 async def protect_remote_api(request, call_next):
     if not request.url.path.startswith("/api/") or request.method == "OPTIONS":
@@ -174,7 +185,7 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type"],
 )
-app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "::1", "testserver", "testclient"])
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=configured_allowed_hosts())
 
 
 def utc_now() -> str:
@@ -1076,6 +1087,17 @@ def chat(payload: ChatRequest):
             effort = get_effort(model)
             inference_controls = reasoning_parameters(model, effort)
             yield send({"type": "status", "label": "Reading your question and relevant conversation memory…", "phase": "thinking"})
+            with connection() as con:
+                message_count = con.execute(
+                    "SELECT COUNT(*) FROM messages WHERE conversation_id=?", (payload.conversation_id,)
+                ).fetchone()[0]
+            omitted_messages = max(0, int(message_count) - 26)
+            if omitted_messages:
+                yield send({
+                    "type": "context_truncated",
+                    "omitted_messages": omitted_messages,
+                    "label": f"The model received the latest 26 messages; {omitted_messages} earlier messages were left out of this response.",
+                })
             if payload.auto_think:
                 yield send({"type": "status", "label": "Planning the research, calculations and verification steps…", "phase": "planning"})
             messages = build_context(payload.conversation_id, user_text, payload.auto_think, model)

@@ -323,7 +323,7 @@ def test_remote_auth_requires_token_even_when_proxy_appears_local(client, monkey
 def test_remote_auth_does_not_treat_testclient_as_production_local(client, monkeypatch):
     monkeypatch.delenv("CLAUDEX_ACCESS_TOKEN", raising=False)
     response = client.get("/api/config", headers={"host": "testclient"})
-    assert response.status_code == 503
+    assert response.status_code == 400
 
 
 def test_trusted_host_rejects_unrecognized_host(client):
@@ -337,3 +337,38 @@ def test_public_url_guard_blocks_private_and_loopback_addresses(monkeypatch):
     monkeypatch.setattr(research.socket, "getaddrinfo", lambda *a, **k: [(None, None, None, None, ("127.0.0.1", 80))])
     with pytest.raises(ValueError, match="Private, local"):
         research.validate_public_url("http://example.test/")
+
+
+def test_configured_allowed_hosts_reads_comma_separated_environment(monkeypatch):
+    monkeypatch.setenv("CLAUDEX_ALLOWED_HOSTS", "app.example.com, api.example.com, ")
+    assert claudex.configured_allowed_hosts() == ["app.example.com", "api.example.com", "testserver"]
+
+
+def test_long_conversation_reports_omitted_history_in_stream(client, monkeypatch):
+    monkeypatch.setenv("NVIDIA_API_KEY", "nvapi-test-key-which-is-not-real")
+    conversation = client.post("/api/conversations").json()["id"]
+    for index in range(26):
+        claudex.save_message(conversation, "user" if index % 2 == 0 else "assistant", f"Prior message {index}")
+
+    def create(**kwargs):
+        if kwargs.get("stream"):
+            delta = SimpleNamespace(content="Answer with recent context.")
+            return iter([SimpleNamespace(choices=[SimpleNamespace(delta=delta)])])
+        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(tool_calls=None, content=None))])
+
+    fake_client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
+    monkeypatch.setattr(claudex, "nvidia_client", lambda: fake_client)
+    response = client.post("/api/chat", json={
+        "conversation_id": conversation, "message": "Newest question", "auto_think": False, "auto_memory": False,
+    })
+    events = [json.loads(line[6:]) for line in response.text.splitlines() if line.startswith("data: {")]
+    notice = next(event for event in events if event["type"] == "context_truncated")
+    assert notice["omitted_messages"] == 1
+    assert "1 earlier messages were left out" in notice["label"]
+
+
+def test_browser_has_local_access_token_prompt_and_session_storage():
+    script = (claudex.STATIC / "app.js").read_text(encoding="utf-8")
+    assert "claudex_local_access_token" in script
+    assert "server requires an access token" in script
+    assert "Messages can contain up to 32,000 characters" in script
