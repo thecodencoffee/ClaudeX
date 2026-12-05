@@ -4,6 +4,8 @@ ClaudeX is a local-first research assistant with a Python backend, a browser int
 
 This is an independent project and is not affiliated with or endorsed by Anthropic. It does not use Anthropic's Claude models. Model quality, API limits, web coverage, and tool reliability depend on the selected NVIDIA model and endpoint access.
 
+**Project history:** [Changelog](CHANGELOG.md) · **License:** [MIT](LICENSE)
+
 ## Project layout
 
 | Path | Responsibility |
