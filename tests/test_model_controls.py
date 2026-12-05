@@ -1,11 +1,11 @@
 from __future__ import annotations
 
+import json
+import threading
 from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
-import json
-import threading
 
 import app as claudex
 
@@ -19,9 +19,11 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(claudex, "DATA", data_dir)
     monkeypatch.setattr(claudex, "DB_FILE", data_dir / "claudex.sqlite3")
     monkeypatch.setattr(claudex, "ENV_FILE", env_file)
+    monkeypatch.setenv("CLAUDEX_ACCESS_TOKEN", "t" * 40)
     for key in ("NVIDIA_API_KEY", "NVIDIA_MODEL", "NVIDIA_REASONING_EFFORT", "AUTO_THINK", "AUTO_MEMORY", "COUNCIL_REVIEWER_LOGIC_MODEL", "COUNCIL_REVIEWER_SYSTEMS_MODEL"):
         monkeypatch.delenv(key, raising=False)
     with TestClient(claudex.app) as test_client:
+        test_client.headers.update({"Authorization": "Bearer " + "t" * 40})
         yield test_client
 
 
@@ -164,8 +166,9 @@ def test_upload_rejects_unsupported_files(client):
 
 
 def test_pdf_tool_creates_downloadable_formatted_pdf(client):
-    from pypdf import PdfReader
     from io import BytesIO
+
+    from pypdf import PdfReader
 
     conversation = client.post("/api/conversations").json()["id"]
     _, summary = claudex.run_tool(
@@ -306,3 +309,31 @@ def test_lightning_reasoning_budget_uses_supported_sdk_extra_body():
             **claudex.reasoning_parameters("nvidia/nemotron-3.5-lightning-30b-a3b", "High"),
         )
     assert captured["reasoning_budget"] == 16384
+
+
+def test_remote_auth_requires_token_even_when_proxy_appears_local(client, monkeypatch):
+    token = "a" * 40
+    monkeypatch.setenv("CLAUDEX_ACCESS_TOKEN", token)
+    no_token = client.get("/api/config")
+    assert no_token.status_code == 401
+    valid = client.get("/api/config", headers={"Authorization": f"Bearer {token}"})
+    assert valid.status_code == 200
+
+
+def test_remote_auth_does_not_treat_testclient_as_production_local(client, monkeypatch):
+    monkeypatch.delenv("CLAUDEX_ACCESS_TOKEN", raising=False)
+    response = client.get("/api/config", headers={"host": "testclient"})
+    assert response.status_code == 503
+
+
+def test_trusted_host_rejects_unrecognized_host(client):
+    response = client.get("/api/config", headers={"host": "attacker.example"})
+    assert response.status_code == 400
+
+
+def test_public_url_guard_blocks_private_and_loopback_addresses(monkeypatch):
+    from tools import research
+
+    monkeypatch.setattr(research.socket, "getaddrinfo", lambda *a, **k: [(None, None, None, None, ("127.0.0.1", 80))])
+    with pytest.raises(ValueError, match="Private, local"):
+        research.validate_public_url("http://example.test/")

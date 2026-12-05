@@ -14,14 +14,14 @@ ClaudeX is a local-first research assistant with a Python backend, a browser int
 | `tools/file_services.py` | Upload parsing and PDF generation. |
 | `tools/lazy_import.py` | Deferred Python imports for optional or expensive dependencies. |
 | `static/` | Browser client: HTML, CSS, JavaScript, and brand assets. |
-| `tests/` | API configuration and model-control tests. |
+| `tests/` | API, configuration, model-control, upload, PDF, and Council tests. |
 | `apps/desktop/iced/` | Rust/Iced desktop launcher for Windows and Linux; starts the Python backend and embeds the web client. |
 | `apps/android/` | Rust/Slint Android client; connects to the Python backend over HTTPS. |
 | `requirements*.txt` | Runtime, development, and desktop packaging dependencies. |
 | `build_desktop_backend.py` | Packages the Python backend sidecar for desktop builds. |
 | `data/` | Local database and generated files for browser/server runs; do not commit user data. |
 
-> ⚠️ **Early Development Notice:** This project is in early development and is not yet ready for production use. Features may change, break, or be incomplete. Use at your own risk.
+> **Status: experimental beta.** Core browser chat and research workflows are implemented, but release hardening and platform verification remain in progress. Do not rely on it for critical work or expose it publicly without an HTTPS reverse proxy and a strong access token.
 
 ## Features
 
@@ -54,18 +54,17 @@ The model picker only exposes IDs in the application allowlist. NVIDIA's [live m
 
 Council reviewer models are configured separately from the chat model picker:
 
-| Reviewer | Default NVIDIA API model ID | NVIDIA Build availability checked 2026-11-18 |
+| Reviewer | Default NVIDIA API model ID |
 | --- | --- | --- |
-| Assumptions and logic | `qwen/qwen3-next-80b-a3b-thinking` | NVIDIA marks the endpoint deprecated; no partner endpoint is listed. |
-| Implementation and systems | `qwen/qwen3.5-122b-a10b` | Free endpoint is deprecated; partner endpoint is listed as available. |
+| Assumptions and logic | `nvidia/nemotron-3-ultra-550b-a55b` |
+| Implementation and systems | `nvidia/nemotron-3.5-bolt-e4b` |
 
-Override these defaults with `COUNCIL_REVIEWER_LOGIC_MODEL` and `COUNCIL_REVIEWER_SYSTEMS_MODEL` in `.env`. Unless the configured reviewer endpoints are available to your account, Council may complete with partial reviews. Reviewer calls are additional inference and can increase latency and API usage. Check NVIDIA's [Qwen 3 Next endpoint](https://build.nvidia.com/qwen/qwen3-next-80b-a3b-thinking) and [Qwen 3.5 endpoint](https://build.nvidia.com/qwen/qwen3.5-122b-a10b) before relying on Council.
+Override these defaults with `COUNCIL_REVIEWER_LOGIC_MODEL` and `COUNCIL_REVIEWER_SYSTEMS_MODEL` in `.env`. Reviewer endpoint availability depends on NVIDIA account access. Council can complete with partial reviews. Reviewer calls add latency and API usage.
 
-## Install on Gentoo Linux
+## Install on Linux, macOS, and Windows
 
-### 1. Requirements
+### Requirements
 
-- Gentoo Linux
 - Python 3.11 or newer
 - Internet access
 - An NVIDIA API key from [NVIDIA Build](https://build.nvidia.com/)
@@ -76,7 +75,7 @@ Check Python:
 python3 --version
 ```
 
-### 2. Extract and install
+### Install on Ubuntu or another Linux distribution
 
 Extract the downloaded ZIP, then enter the `ClaudeX` directory:
 
@@ -88,7 +87,29 @@ python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
 ```
 
-If your Gentoo Python installation does not include `venv`, install the matching Python package/features for your selected Python version using Portage.
+On Ubuntu, install Python and venv first with `sudo apt install python3 python3-venv`. Other distributions need Python 3.11+ and its venv support.
+
+### Install on macOS
+
+Install Python 3.11+ (for example, from python.org), open Terminal in the extracted project directory, and run:
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
+```
+
+### Install on Windows
+
+Install Python 3.11+ from [python.org](https://www.python.org/downloads/windows/) and enable the Python launcher. In PowerShell, run:
+
+```powershell
+py -3.11 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
+```
 
 ### 3. Add your NVIDIA key
 
@@ -121,7 +142,7 @@ python app.py
 
 Open **http://127.0.0.1:8765** in your browser.
 
-## Desktop app (Linux and Windows)
+## Desktop app (experimental; Linux and Windows)
 
 The Iced shell is written in Rust and runs the existing Python/FastAPI backend locally. The server binds to a free loopback port chosen at launch, and its database and `.env` are stored in the operating system's ClaudeX application-data directory. Browser mode continues to use the project `data/` directory and `.env`.
 
@@ -141,7 +162,7 @@ npm run desktop:dev
 
 Build the Python sidecar separately on each target operating system; Windows binaries must be built on Windows and Linux binaries on Linux. The sidecar script rejects an executable larger than 250 MiB, but that is not a measurement of the final installer. The complete installer must be measured on each platform before claiming it meets the 200–250 MiB total-app target. The current host is missing WebKitGTK 4.1, so it cannot produce or run the Linux Iced/Wry build yet.
 
-## Mobile and tablet
+## Mobile and tablet (experimental)
 
 | Target | Implementation and current scope |
 | --- | --- |
@@ -151,7 +172,7 @@ Build the Python sidecar separately on each target operating system; Windows bin
 
 The Android app does not run or bundle the Python backend. The backend must be reachable over HTTPS. On first launch, enter its HTTPS origin and access token. The token is kept in Android private app storage and sent as a bearer credential. Remote API requests require the configured token; the server refuses non-loopback binding without a token of at least 32 characters. Native HTTP requests do not use browser CORS.
 
-The Android client is an early implementation and does not yet include all desktop features, including file attachments, generated files, and full settings management. Android packaging and device verification are still pending; no APK has been built.
+The Android client is experimental and does not yet include all desktop features, including file attachments, generated files, and full settings management. Android packaging and device verification are still pending; no APK has been built.
 
 To expose a self-hosted backend directly, set `CLAUDEX_HOST=0.0.0.0` and a unique `CLAUDEX_ACCESS_TOKEN` of at least 32 characters in its environment or `.env`, and put the server behind HTTPS. The token is per deployment; rotate it and update connected devices together. For a reverse proxy, enable trusted proxy-header handling only for the proxy you control. Do not expose the API over plain HTTP.
 
@@ -172,7 +193,7 @@ Alternative:
 uvicorn app:app --host 127.0.0.1 --port 8765
 ```
 
-The server binds to `127.0.0.1` by default. Do not change it to `0.0.0.0` unless you add authentication, TLS, CSRF protection, and other deployment hardening.
+The server binds to `127.0.0.1` by default. Remote API requests require the configured bearer token; put remote access behind HTTPS and a carefully configured reverse proxy. Host headers are restricted to loopback hosts by default, so configure `TrustedHostMiddleware` deliberately if using a public hostname.
 
 ## How persistent memory works
 
@@ -180,7 +201,7 @@ The server binds to `127.0.0.1` by default. Do not change it to `0.0.0.0` unless
 2. At the end of an exchange, if Persistent memory is enabled, ClaudeX asks the configured NVIDIA model to identify up to three durable, useful facts explicitly stated by the user.
 3. The extraction prompt excludes secrets and sensitive personal categories.
 4. Saved items appear under **Persistent memory**. You can delete an individual item or clear the entire memory store.
-5. Relevant saved memories are inserted into later model context. The full history of other conversations is retained in SQLite but is not indiscriminately sent to every prompt.
+5. The latest 40 saved memories across the local memory store are inserted into model context on each turn; the model is instructed to use only relevant items. The application does not rank memories for relevance. The full history of other conversations is retained in SQLite but is not sent to each prompt.
 
 Memory extraction is model-generated and imperfect. Review the memory panel and delete anything you do not want retained. Disable Persistent memory in Settings to stop new memory extraction; existing memories remain until deleted.
 
@@ -189,7 +210,7 @@ Memory extraction is model-generated and imperfect. Review the memory panel and 
 - `web_search` queries independent `ddgs` providers concurrently, deduplicates results, then fetches the returned result pages live in parallel. It is available in normal Chat mode; users do not need to switch to Research. `parallel_search` performs discovery only, and `get_results` fetches up to eight selected URLs concurrently. Search provider failures are surfaced as failed tool events rather than represented as empty research.
 - `fetch_data` fetches public HTML and plain-text pages, extracts readable text, and returns the source URL/title/time to the model.
 - Pages that disallow retrieval through `robots.txt` are blocked. If the robots policy cannot be checked, retrieval fails closed, except when the server explicitly returns HTTP 404 for `robots.txt`.
-- This is not a whole-internet crawler. It does not bypass authentication, paywalls, CAPTCHAs, rate limits, robots rules, or JavaScript-only access controls. PDFs and binary documents are not yet extracted by this fetcher. Research activity records actual search queries/results, page fetches, and calculations. Evidence snapshots and numerical experiment inputs/outputs persist. Job execution itself still depends on an open server process and is not resumable after a server restart.
+- This is not a whole-internet crawler. It does not bypass authentication, paywalls, CAPTCHAs, rate limits, robots rules, or JavaScript-only access controls. Public text-based PDFs are extracted (up to 80 pages); scanned/image-only PDFs and other binary documents are not supported. Research activity records actual search queries/results, page fetches, and calculations. Evidence snapshots and numerical experiment inputs/outputs persist. Job execution itself still depends on an open server process and is not resumable after a server restart.
 - Search snippets are discovery hints; ClaudeX should fetch important pages and cite sources actually used.
 
 ## Evidence and experiments
@@ -231,6 +252,8 @@ python -m pip install -r requirements-dev.txt
 python -m pytest -q
 node --check static/app.js
 ```
+
+GitHub Actions runs the Python tests, Ruff linting, and the browser JavaScript syntax check on pushes and pull requests.
 
 The chat inference test uses a deterministic fake NVIDIA client, so it checks request construction and streaming without an API key or a paid external inference call. Use Settings → Test connection to validate a real key and endpoint.
 

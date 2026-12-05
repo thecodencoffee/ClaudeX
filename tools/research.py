@@ -8,7 +8,7 @@ import ipaddress
 import math
 import re
 import socket
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import urljoin, urlparse
@@ -20,7 +20,7 @@ from .web_search import WEB_SEARCH_TOOLS
 USER_AGENT = "ClaudeXResearch/1.0 (+local research assistant)"
 
 def utc_now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 TOOLS = WEB_SEARCH_TOOLS + [
     {"type": "function", "function": {
@@ -247,8 +247,8 @@ def fetch_page(url: str) -> dict[str, Any]:
         for node in soup(["script", "style", "noscript", "svg", "nav", "footer", "form"]):
             node.decompose()
         text = "\n".join(line.strip() for line in soup.get_text("\n").splitlines() if line.strip())
-        author = soup.find("meta", attrs={"name": re.compile("author", re.I)})
-        published = soup.find("meta", attrs={"property": re.compile("article:published_time", re.I)}) or soup.find("meta", attrs={"name": re.compile("datePublished", re.I)})
+        author = soup.find("meta", attrs={"name": re.compile("author", re.IGNORECASE)})
+        published = soup.find("meta", attrs={"property": re.compile("article:published_time", re.IGNORECASE)}) or soup.find("meta", attrs={"name": re.compile("datePublished", re.IGNORECASE)})
         canonical = soup.find("link", rel="canonical")
         metadata = {"author": author.get("content") if author else None,
                     "published_at": published.get("content") if published else None,

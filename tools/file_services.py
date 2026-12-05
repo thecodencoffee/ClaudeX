@@ -174,7 +174,7 @@ def extract_upload(filename: str, data: bytes) -> dict[str, Any]:
     }
 
 
-_MATH = re.compile(r"\$\$(.+?)\$\$|(?<!\\)\$(?!\s)(.+?)(?<!\s)\$|\\\((.+?)\\\)|\\\[(.+?)\\\]", re.S)
+_MATH = re.compile(r"\$\$(.+?)\$\$|(?<!\\)\$(?!\s)(.+?)(?<!\s)\$|\\\((.+?)\\\)|\\\[(.+?)\\\]", re.DOTALL)
 _ALLOWED_HTML = {
     "p", "br", "strong", "em", "b", "i", "u", "s", "h1", "h2", "h3", "h4",
     "ul", "ol", "li", "blockquote", "pre", "code", "hr", "table", "thead",

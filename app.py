@@ -1,20 +1,21 @@
 from __future__ import annotations
 
 import base64
-from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
-from contextlib import asynccontextmanager
-import json
 import hmac
+import json
 import os
 import re
-import threading
 import sqlite3
 import sys
+import threading
 import time
 import uuid
-from datetime import datetime, timezone
+from collections.abc import Generator
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Generator
+from typing import Any
 
 # PDF math rendering only needs Matplotlib's headless renderer; never probe a
 # desktop GUI backend while starting the bundled Python service.
@@ -23,11 +24,19 @@ os.environ.setdefault("MPLBACKEND", "Agg")
 from dotenv import load_dotenv, set_key
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from openai import OpenAI
 from pydantic import BaseModel, Field
-from tools.file_services import MAX_EXTRACTED_CHARS, MAX_FILE_COUNT, MAX_UPLOAD_BYTES, create_markdown_pdf, extract_upload
+
+from tools.file_services import (
+    MAX_EXTRACTED_CHARS,
+    MAX_FILE_COUNT,
+    MAX_UPLOAD_BYTES,
+    create_markdown_pdf,
+    extract_upload,
+)
 from tools.lazy_import import lazy_import
 from tools.research import TOOLS, fetch_page, numerical_experiment, safe_expression
 from tools.web_search import get_results, parallel_search
@@ -41,8 +50,8 @@ DATA.mkdir(exist_ok=True)
 ENV_FILE = Path(os.environ.get("CLAUDEX_ENV_FILE", ROOT / ".env")).resolve()
 DB_FILE = DATA / "claudex.sqlite3"
 NVIDIA_BASE_URL = "https://integrate.api.nvidia.com/v1"
-MAX_USER_MESSAGE_CHARS = 1_000_000
-MAX_ASSISTANT_MESSAGE_CHARS = 5_000_000
+MAX_USER_MESSAGE_CHARS = 32_000
+MAX_ASSISTANT_MESSAGE_CHARS = 64_000
 COUNCIL_REVIEW_TIMEOUT_SECONDS = 28
 COUNCIL_REVIEWERS = (
     {
@@ -127,7 +136,7 @@ async def lifespan(_: FastAPI):
     yield
 
 
-app = FastAPI(title="ClaudeX", version="1.0.0", lifespan=lifespan)
+app = FastAPI(title="ClaudeX", version="0.2.0", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 
@@ -136,9 +145,9 @@ async def protect_remote_api(request, call_next):
     if not request.url.path.startswith("/api/") or request.method == "OPTIONS":
         return await call_next(request)
     client_host = request.client.host if request.client else ""
-    if client_host in {"127.0.0.1", "::1", "localhost", "testclient"}:
-        return await call_next(request)
     access_token = os.environ.get("CLAUDEX_ACCESS_TOKEN", "")
+    if not access_token and client_host in {"127.0.0.1", "::1", "localhost"}:
+        return await call_next(request)
     if len(access_token) < 32:
         return JSONResponse(
             {"detail": "Remote API access is disabled until an access token is configured."}, status_code=503
@@ -161,10 +170,11 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type"],
 )
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "::1", "testserver", "testclient"])
 
 
 def utc_now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def db() -> sqlite3.Connection:
@@ -175,12 +185,32 @@ def db() -> sqlite3.Connection:
     return con
 
 
+class ConnectionContext:
+    """Preserve sqlite transaction semantics while guaranteeing connection closure."""
+
+    def __init__(self) -> None:
+        self.con = db()
+
+    def __enter__(self) -> sqlite3.Connection:
+        return self.con.__enter__()
+
+    def __exit__(self, exc_type, exc, traceback) -> bool:
+        try:
+            return self.con.__exit__(exc_type, exc, traceback)
+        finally:
+            self.con.close()
+
+
+def connection() -> ConnectionContext:
+    return ConnectionContext()
+
+
 def init_db() -> None:
     try:
         os.chmod(DATA, 0o700)
     except OSError:
         pass
-    with db() as con:
+    with connection() as con:
         con.executescript("""
         PRAGMA journal_mode=WAL;
         CREATE TABLE IF NOT EXISTS conversations (
@@ -294,7 +324,6 @@ def init_db() -> None:
 
 
 def get_setting(name: str, default: str) -> str:
-    load_dotenv(ENV_FILE, override=True)
     return os.getenv(name, default)
 
 
@@ -434,7 +463,7 @@ def run_tool(name: str, args: dict[str, Any], search_history: list[str] | None =
         create_markdown_pdf(title, content, destination)
         os.chmod(destination, 0o600)
         try:
-            with db() as con:
+            with connection() as con:
                 con.execute("INSERT INTO generated_files(id,conversation_id,filename,created_at) VALUES(?,?,?,?)",
                             (file_id, conversation_id, filename, utc_now()))
         except Exception:
@@ -452,7 +481,7 @@ def emit(event: dict[str, Any]) -> str:
 
 def save_message(conversation_id: str, role: str, content: str) -> int:
     now = utc_now()
-    with db() as con:
+    with connection() as con:
         cur = con.execute("INSERT INTO messages(conversation_id, role, content, created_at) VALUES(?,?,?,?)",
                           (conversation_id, role, content, now))
         con.execute("UPDATE conversations SET updated_at=? WHERE id=?", (now, conversation_id))
@@ -461,7 +490,7 @@ def save_message(conversation_id: str, role: str, content: str) -> int:
 
 def save_research_event(conversation_id: str, event: dict[str, Any]) -> int:
     """Persist observable workflow events; never store hidden model reasoning."""
-    with db() as con:
+    with connection() as con:
         cur = con.execute("INSERT INTO research_events(conversation_id,event_type,payload,created_at) VALUES(?,?,?,?)",
                           (conversation_id, str(event.get("type", "activity")), json.dumps(event, ensure_ascii=False), utc_now()))
         return int(cur.lastrowid)
@@ -474,7 +503,7 @@ def record_source(conversation_id: str, url: str, title: str, status: str, turn_
     now = utc_now()
     body = content[:18000]
     digest = __import__("hashlib").sha256(body.encode("utf-8", "replace")).hexdigest() if body else ""
-    with db() as con:
+    with connection() as con:
         con.execute("""INSERT INTO research_sources
           (conversation_id,url,canonical_url,title,status,content,metadata,content_hash,first_seen_at,retrieved_at,turn_id)
           VALUES(?,?,?,?,?,?,?,?,?,?,?)
@@ -495,7 +524,7 @@ _active_chats_lock = threading.Lock()
 
 def build_context(conversation_id: str, user_message: str, auto_think: bool,
                   model: str | None = None) -> list[dict[str, Any]]:
-    with db() as con:
+    with connection() as con:
         rows = con.execute("SELECT id,role,content FROM messages WHERE conversation_id=? ORDER BY id DESC LIMIT 26", (conversation_id,)).fetchall()
         mems = con.execute("SELECT content,category FROM memories ORDER BY id DESC LIMIT 40").fetchall()
         attachment_rows = con.execute(
@@ -516,7 +545,7 @@ def build_context(conversation_id: str, user_message: str, auto_think: bool,
     for row in rows:
         content = row["content"]
         if len(content) > 14000:
-            content = content[-14000:]
+            content = "[Earlier part omitted: message exceeded the 14,000 character context limit.]\n" + content[:14000]
         message_attachments = attachments_by_message.get(int(row["id"]), [])
         image_parts = []
         for attachment in message_attachments:
@@ -602,7 +631,7 @@ CONVERSATION CONTEXT:
 
 def _normalize_council_review(raw: str) -> str:
     """Make the reviewer output compact and consistently labeled for the UI and lead."""
-    cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw.strip(), flags=re.I)
+    cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw.strip(), flags=re.IGNORECASE)
     try:
         payload = json.loads(cleaned)
     except (json.JSONDecodeError, TypeError):
@@ -757,19 +786,21 @@ def update_settings(payload: SettingsRequest):
     if payload.effort not in model_efforts(payload.model):
         raise HTTPException(400, f"{payload.effort} effort is not supported by {MODELS[payload.model]['name']}.")
     if payload.api_key is not None:
-        ENV_FILE.touch(mode=0o600, exist_ok=True)
         key = payload.api_key.strip()
         if key and (len(key) < 20 or not key.startswith("nvapi-")):
             raise HTTPException(400, "That does not look like an NVIDIA API key. Expected a key beginning with nvapi-.")
-        if key:
-            set_key(str(ENV_FILE), "NVIDIA_API_KEY", key, quote_mode="always")
-            os.chmod(ENV_FILE, 0o600)
-            os.environ["NVIDIA_API_KEY"] = key
-    set_key(str(ENV_FILE), "NVIDIA_MODEL", payload.model, quote_mode="always")
-    set_key(str(ENV_FILE), "NVIDIA_REASONING_EFFORT", payload.effort, quote_mode="always")
-    set_key(str(ENV_FILE), "AUTO_THINK", str(payload.auto_think).lower(), quote_mode="never")
-    set_key(str(ENV_FILE), "AUTO_MEMORY", str(payload.auto_memory).lower(), quote_mode="never")
-    os.chmod(ENV_FILE, 0o600)
+    try:
+        ENV_FILE.parent.mkdir(parents=True, exist_ok=True)
+        ENV_FILE.touch(mode=0o600, exist_ok=True)
+        if payload.api_key:
+            set_key(str(ENV_FILE), "NVIDIA_API_KEY", payload.api_key.strip(), quote_mode="always")
+        set_key(str(ENV_FILE), "NVIDIA_MODEL", payload.model, quote_mode="always")
+        set_key(str(ENV_FILE), "NVIDIA_REASONING_EFFORT", payload.effort, quote_mode="always")
+        set_key(str(ENV_FILE), "AUTO_THINK", str(payload.auto_think).lower(), quote_mode="never")
+        set_key(str(ENV_FILE), "AUTO_MEMORY", str(payload.auto_memory).lower(), quote_mode="never")
+        os.chmod(ENV_FILE, 0o600)
+    except OSError as exc:
+        raise HTTPException(500, "Could not save settings. Check that the application settings folder is writable.") from exc
     load_dotenv(ENV_FILE, override=True)
     return {"ok": True, "has_api_key": bool(get_api_key()), "model": get_model(), "effort": get_effort(payload.model)}
 
@@ -781,12 +812,12 @@ def test_key():
         result = client.chat.completions.create(model=get_model(), messages=[{"role": "user", "content": "Reply with exactly: ClaudeX connected."}], max_tokens=24, temperature=0)
         return {"ok": True, "message": result.choices[0].message.content or "NVIDIA API connected."}
     except Exception as exc:
-        raise HTTPException(400, f"NVIDIA connection failed: {type(exc).__name__}: {exc}")
+        raise HTTPException(400, f"NVIDIA connection failed ({type(exc).__name__}). Check the API key, selected endpoint, and network connection.") from exc
 
 
 @app.get("/api/conversations")
 def conversations():
-    with db() as con:
+    with connection() as con:
         rows = con.execute("SELECT c.id,c.title,c.updated_at,COALESCE((SELECT content FROM messages m WHERE m.conversation_id=c.id ORDER BY id DESC LIMIT 1),(SELECT filename FROM attachments a WHERE a.conversation_id=c.id ORDER BY created_at LIMIT 1)) AS preview FROM conversations c WHERE EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id=c.id) OR EXISTS (SELECT 1 FROM attachments a WHERE a.conversation_id=c.id) ORDER BY updated_at DESC LIMIT 100").fetchall()
     return [dict(row) for row in rows]
 
@@ -795,7 +826,7 @@ def conversations():
 def new_conversation():
     cid = str(uuid.uuid4())
     now = utc_now()
-    with db() as con:
+    with connection() as con:
         con.execute("INSERT INTO conversations(id,title,created_at,updated_at) VALUES(?,?,?,?)", (cid, "New chat", now, now))
     return {"id": cid, "title": "New chat"}
 
@@ -806,7 +837,7 @@ async def upload_attachments(conversation_id: str, files: list[UploadFile] = Fil
         raise HTTPException(400, "Choose at least one file to upload.")
     if len(files) > MAX_FILE_COUNT:
         raise HTTPException(413, f"Upload up to {MAX_FILE_COUNT} files at a time.")
-    with db() as con:
+    with connection() as con:
         conversation = con.execute("SELECT id FROM conversations WHERE id=?", (conversation_id,)).fetchone()
         if not conversation:
             raise HTTPException(404, "Conversation not found.")
@@ -832,7 +863,7 @@ async def upload_attachments(conversation_id: str, files: list[UploadFile] = Fil
 
     created = []
     now = utc_now()
-    with db() as con:
+    with connection() as con:
         for parsed in parsed_files:
             attachment_id = str(uuid.uuid4())
             con.execute("INSERT INTO attachments(id,conversation_id,filename,media_type,size_bytes,extracted_text,image_data,created_at) VALUES(?,?,?,?,?,?,?,?)",
@@ -846,7 +877,7 @@ async def upload_attachments(conversation_id: str, files: list[UploadFile] = Fil
 
 @app.delete("/api/conversations/{conversation_id}/attachments/{attachment_id}")
 def delete_staged_attachment(conversation_id: str, attachment_id: str):
-    with db() as con:
+    with connection() as con:
         cur = con.execute("DELETE FROM attachments WHERE id=? AND conversation_id=? AND message_id IS NULL", (attachment_id, conversation_id))
     if not cur.rowcount:
         raise HTTPException(404, "Pending attachment not found.")
@@ -855,7 +886,7 @@ def delete_staged_attachment(conversation_id: str, attachment_id: str):
 
 @app.get("/api/conversations/{conversation_id}")
 def get_conversation(conversation_id: str):
-    with db() as con:
+    with connection() as con:
         convo = con.execute("SELECT id,title,created_at,updated_at FROM conversations WHERE id=?", (conversation_id,)).fetchone()
         if not convo: raise HTTPException(404, "Conversation not found.")
         rows = con.execute("SELECT id,role,content,created_at FROM messages WHERE conversation_id=? ORDER BY id", (conversation_id,)).fetchall()
@@ -882,7 +913,7 @@ def download_generated_file(file_id: str):
         uuid.UUID(file_id)
     except ValueError as exc:
         raise HTTPException(404, "Generated file not found.") from exc
-    with db() as con:
+    with connection() as con:
         row = con.execute("SELECT filename FROM generated_files WHERE id=?", (file_id,)).fetchone()
     path = DATA / "exports" / f"{file_id}.pdf"
     if not row or not path.is_file():
@@ -892,7 +923,7 @@ def download_generated_file(file_id: str):
 
 @app.get("/api/conversations/{conversation_id}/sources/{source_id}")
 def get_research_source(conversation_id: str, source_id: int):
-    with db() as con:
+    with connection() as con:
         row = con.execute("SELECT * FROM research_sources WHERE conversation_id=? AND id=?", (conversation_id, source_id)).fetchone()
     if not row:
         raise HTTPException(404, "Research source not found.")
@@ -901,7 +932,7 @@ def get_research_source(conversation_id: str, source_id: int):
 
 @app.get("/api/conversations/{conversation_id}/experiments")
 def get_research_experiments(conversation_id: str):
-    with db() as con:
+    with connection() as con:
         if not con.execute("SELECT 1 FROM conversations WHERE id=?", (conversation_id,)).fetchone():
             raise HTTPException(404, "Conversation not found.")
         rows=con.execute("SELECT id,tool_name,configuration,result,created_at FROM research_experiments WHERE conversation_id=? ORDER BY id",(conversation_id,)).fetchall()
@@ -913,7 +944,7 @@ def delete_conversation(conversation_id: str):
     with _active_chats_lock:
         if conversation_id in _active_chats:
             raise HTTPException(409, "Wait for this chat's response to finish before deleting it.")
-    with db() as con:
+    with connection() as con:
         files = con.execute("SELECT id FROM generated_files WHERE conversation_id=?", (conversation_id,)).fetchall()
         cur = con.execute("DELETE FROM conversations WHERE id=?", (conversation_id,))
         if not cur.rowcount:
@@ -932,7 +963,7 @@ def rename_conversation(conversation_id: str, payload: ConversationRenameRequest
     title = payload.title.strip()
     if not title:
         raise HTTPException(400, "Chat name cannot be empty.")
-    with db() as con:
+    with connection() as con:
         cur = con.execute("UPDATE conversations SET title=?,updated_at=? WHERE id=?",
                           (title, utc_now(), conversation_id))
         if not cur.rowcount:
@@ -942,21 +973,21 @@ def rename_conversation(conversation_id: str, payload: ConversationRenameRequest
 
 @app.get("/api/memories")
 def list_memories():
-    with db() as con:
+    with connection() as con:
         rows = con.execute("SELECT id,content,category,created_at FROM memories ORDER BY id DESC").fetchall()
     return [dict(row) for row in rows]
 
 
 @app.delete("/api/memories/{memory_id}")
 def delete_memory(memory_id: int):
-    with db() as con:
+    with connection() as con:
         con.execute("DELETE FROM memories WHERE id=?", (memory_id,))
     return {"ok": True}
 
 
 @app.delete("/api/memories")
 def clear_memories():
-    with db() as con:
+    with connection() as con:
         con.execute("DELETE FROM memories")
     return {"ok": True}
 
@@ -965,7 +996,7 @@ def clear_memories():
 def chat(payload: ChatRequest):
     if not get_api_key():
         raise HTTPException(400, "Add your NVIDIA API key in Settings before starting a chat.")
-    with db() as con:
+    with connection() as con:
         exists = con.execute("SELECT id FROM conversations WHERE id=?", (payload.conversation_id,)).fetchone()
     if not exists:
         raise HTTPException(404, "Conversation not found. Start a new chat.")
@@ -977,7 +1008,7 @@ def chat(payload: ChatRequest):
     if payload.message_id is not None:
         if payload.attachment_ids:
             raise HTTPException(400, "Existing messages keep their original attachments.")
-        with db() as con:
+        with connection() as con:
             existing = con.execute("SELECT role FROM messages WHERE id=? AND conversation_id=?",
                                     (payload.message_id, payload.conversation_id)).fetchone()
         if not existing or existing["role"] != "user":
@@ -986,7 +1017,7 @@ def chat(payload: ChatRequest):
             raise HTTPException(400, "Message cannot be empty.")
     if payload.attachment_ids:
         placeholders = ",".join("?" for _ in payload.attachment_ids)
-        with db() as con:
+        with connection() as con:
             staged = con.execute(
                 f"SELECT id FROM attachments WHERE conversation_id=? AND message_id IS NULL AND id IN ({placeholders})",
                 [payload.conversation_id, *payload.attachment_ids],
@@ -999,12 +1030,12 @@ def chat(payload: ChatRequest):
         if payload.conversation_id in _active_chats:
             raise HTTPException(409, "A response is already being generated in this conversation.")
         _active_chats.add(payload.conversation_id)
-    with db() as con:
+    with connection() as con:
         turn_id = int(con.execute("SELECT COALESCE(MAX(id),0)+1 FROM messages WHERE conversation_id=?",(payload.conversation_id,)).fetchone()[0])
     try:
         if payload.message_id is not None:
             user_message_id = payload.message_id
-            with db() as con:
+            with connection() as con:
                 con.execute("UPDATE messages SET content=? WHERE id=? AND conversation_id=?",
                             (user_text, user_message_id, payload.conversation_id))
                 con.execute("DELETE FROM messages WHERE conversation_id=? AND id>?",
@@ -1013,14 +1044,14 @@ def chat(payload: ChatRequest):
             user_message_id = save_message(payload.conversation_id, "user", user_text)
         if payload.attachment_ids:
             placeholders = ",".join("?" for _ in payload.attachment_ids)
-            with db() as con:
+            with connection() as con:
                 con.execute(f"UPDATE attachments SET message_id=? WHERE conversation_id=? AND message_id IS NULL AND id IN ({placeholders})",
                             [user_message_id, payload.conversation_id, *payload.attachment_ids])
     except Exception:
         with _active_chats_lock:
             _active_chats.discard(payload.conversation_id)
         raise
-    with db() as con:
+    with connection() as con:
         count = con.execute("SELECT COUNT(*) AS n FROM messages WHERE conversation_id=?", (payload.conversation_id,)).fetchone()["n"]
         if count == 1:
             title = re.sub(r"\s+", " ", user_text)[:58]
@@ -1044,7 +1075,7 @@ def chat(payload: ChatRequest):
             if payload.auto_think:
                 yield send({"type": "status", "label": "Planning the research, calculations and verification steps…", "phase": "planning"})
             messages = build_context(payload.conversation_id, user_text, payload.auto_think, model)
-            if payload.council_mode:
+            if payload.council_mode or payload.mode == "council":
                 yield send({"type": "status", "label": "Council is reviewing the request in parallel…", "phase": "council"})
                 reviews = yield from run_council_stage(messages, send)
                 successful = len(reviews)
@@ -1100,7 +1131,7 @@ def chat(payload: ChatRequest):
                     try:
                         result, summary = run_tool(name, args, search_history, conversation_id=payload.conversation_id)
                         if name == "numerical_experiment":
-                            with db() as con:
+                            with connection() as con:
                                 experiment_id=con.execute("INSERT INTO research_experiments(conversation_id,tool_name,configuration,result,created_at) VALUES(?,?,?,?,?)",
                                     (payload.conversation_id,name,json.dumps({k:v for k,v in args.items()},ensure_ascii=False),json.dumps(summary,ensure_ascii=False),utc_now())).lastrowid
                             summary["experiment_id"]=experiment_id
@@ -1145,7 +1176,7 @@ def chat(payload: ChatRequest):
                 messages.append({"role": "system", "content": "Stop calling tools. Give the best evidence-supported answer from the information gathered and disclose any gaps."})
             if search_history:
                 messages.append({"role": "system", "content": "Research trace: searches actually run: " + json.dumps(search_history, ensure_ascii=False) + ". Cite only fetched sources; disclose when a claim is supported by snippets only."})
-            with db() as con:
+            with connection() as con:
                 evidence_rows = con.execute("SELECT id,title,url,status,metadata FROM research_sources WHERE conversation_id=? AND turn_id=? ORDER BY id", (payload.conversation_id,turn_id)).fetchall()
             if evidence_rows:
                 registry = [{"source_id": r["id"], "title": r["title"], "url": r["url"], "status": r["status"],
@@ -1178,7 +1209,7 @@ def chat(payload: ChatRequest):
                 yield send({"type": "status", "label": "Checking for useful long-term memories…", "phase": "memory"})
                 memories = extract_memories(client, model, user_text, assistant_text)
                 if memories:
-                    with db() as con:
+                    with connection() as con:
                         for item in memories:
                             con.execute("INSERT OR IGNORE INTO memories(content,category,created_at) VALUES(?,?,?)",
                                         (item["content"], item["category"], utc_now()))
