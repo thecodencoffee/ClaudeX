@@ -2,7 +2,7 @@
 
 ClaudeX is a local-first research assistant with a Python backend, a browser interface, a Rust desktop client, and an Android client. Chat inference uses NVIDIA-hosted Nemotron models. The project includes persistent conversations, web search, source retrieval, symbolic mathematics, streamed answers, and research tools.
 
-> This is a complete runnable starter application, not a claim of 99% parity with Claude or any other commercial assistant. Model quality, API limits, web coverage, and tool reliability depend on the selected NVIDIA model and endpoint access.
+This is an independent project and is not affiliated with or endorsed by Anthropic. It does not use Anthropic's Claude models. Model quality, API limits, web coverage, and tool reliability depend on the selected NVIDIA model and endpoint access.
 
 ## Project layout
 
@@ -22,6 +22,22 @@ ClaudeX is a local-first research assistant with a Python backend, a browser int
 | `data/` | Local database and generated files for browser/server runs; do not commit user data. |
 
 > **Status: experimental beta.** Core browser chat and research workflows are implemented, but release hardening and platform verification remain in progress. Do not rely on it for critical work or expose it publicly without an HTTPS reverse proxy and a strong access token.
+
+## Security and release fixes in this checkout
+
+The current source includes the following review fixes. These describe the files in this checkout; they do not confirm that changes have been pushed to GitHub.
+
+- **Remote API authentication:** loopback requests may omit a token only when `CLAUDEX_ACCESS_TOKEN` is unset. When a token is configured, API requests must send it even if a local reverse proxy makes the client appear to be loopback. The production bypass does not include `testclient`.
+- **Host-header validation:** FastAPI uses `TrustedHostMiddleware`. Loopback hostnames are allowed for local use and tests; configure the allowed hosts intentionally when serving through a named domain.
+- **SQLite connection cleanup:** database operations use a context helper that keeps SQLite commit/rollback behavior and closes the connection when the operation ends.
+- **Message bounds and context:** incoming messages are capped at 32,000 characters and generated answers at 64,000. Older context entries beyond 14,000 characters retain their beginning and show an omission notice.
+- **Settings errors:** failures writing the `.env` settings file return a clear server error instead of an unhandled exception. API-key test failures return a sanitized message.
+- **Configuration reads:** `.env` is loaded at startup and after settings updates, rather than on every setting lookup.
+- **Version and memory documentation:** the API version is `0.2.0`. Persistent memory currently inserts the newest 40 saved items into context; the model is instructed to use relevant ones, but the app does not rank them.
+- **SSRF protection:** fetched URLs are resolved and checked against non-public IP ranges, and redirect destinations are checked again.
+- **Automated checks:** GitHub Actions is configured to run pytest, Ruff, and the JavaScript syntax check on pushes and pull requests.
+
+These checks do not mean the project has published installers or releases. The desktop and Android clients remain experimental, and the repository does not claim physical-device or cross-platform build verification.
 
 ## Features
 
@@ -111,7 +127,7 @@ python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
 ```
 
-### 3. Add your NVIDIA key
+### Add your NVIDIA key
 
 Start the application once and use **Settings** to paste your key, or create `.env` manually:
 
@@ -133,7 +149,7 @@ AUTO_MEMORY=true
 
 Never publish `.env`, paste the key into a chat, commit it to Git, or put it in browser JavaScript.
 
-### 4. Start ClaudeX
+### Start ClaudeX
 
 ```bash
 source .venv/bin/activate
