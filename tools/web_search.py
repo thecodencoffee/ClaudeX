@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import re
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -9,6 +10,8 @@ from typing import Any
 from urllib.parse import urlencode
 
 from .lazy_import import lazy_import
+
+logger = logging.getLogger(__name__)
 
 WEB_SEARCH_TOOLS = [
     {"type": "function", "function": {
@@ -84,7 +87,7 @@ def parallel_search(query: str, region: str = "wt-wt", timelimit: str | None = N
             if results:
                 return results[:limit], "arXiv API"
         except Exception:
-            pass
+            logger.debug("arXiv lookup failed; falling back to general search", exc_info=True)
 
     try:
         # DDGS' auto backend selects and runs its available engines internally.
@@ -125,7 +128,7 @@ def get_results(urls: list[str], max_chars: int = 3000) -> list[dict[str, Any]]:
                 page["requested_url"] = unique_urls[index]
                 page["content"] = page["content"][:max_chars]
                 pages[index] = page
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - report failures independently for each requested URL
                 pages[index] = {"url": unique_urls[index], "requested_url": unique_urls[index], "error": f"{type(exc).__name__}: {exc}",
                                 "retrieved_at": utc_now()}
     return [page for page in pages if page is not None]

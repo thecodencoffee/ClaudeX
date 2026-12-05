@@ -206,7 +206,7 @@ def _inline(node: Any, math_dir: Path, math_counter: list[int]) -> str:
             math_counter[0] += 1
             try:
                 chunks.append(_math_image(formula, math_dir, math_counter[0]))
-            except Exception:
+            except Exception:  # noqa: BLE001 - preserve readable source math when optional image rendering fails
                 chunks.append(f'<font name="Courier">{html.escape(match.group(0))}</font>')
             cursor = match.end()
         chunks.append(html.escape(text[cursor:]))

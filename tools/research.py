@@ -203,7 +203,7 @@ def robots_allowed(url: str) -> tuple[bool, str]:
         if getattr(exc.response, "status_code", None) == 404:
             return True, "No robots.txt file was published"
         return False, f"Could not verify robots.txt ({exc})"
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - fail closed for all unexpected robots lookup/parser failures
         return False, f"Could not verify robots.txt ({exc})"
 
 

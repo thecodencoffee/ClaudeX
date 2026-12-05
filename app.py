@@ -21,8 +21,11 @@ from typing import Any
 # desktop GUI backend while starting the bundled Python service.
 os.environ.setdefault("MPLBACKEND", "Agg")
 
+from typing import Annotated
+
 from dotenv import load_dotenv, set_key
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, HTTPException, UploadFile
+from fastapi import File as FastAPIFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
@@ -52,6 +55,7 @@ DB_FILE = DATA / "claudex.sqlite3"
 NVIDIA_BASE_URL = "https://integrate.api.nvidia.com/v1"
 MAX_USER_MESSAGE_CHARS = 32_000
 MAX_ASSISTANT_MESSAGE_CHARS = 64_000
+UPLOAD_FILES = Annotated[list[UploadFile], FastAPIFile()]
 COUNCIL_REVIEW_TIMEOUT_SECONDS = 28
 COUNCIL_REVIEWERS = (
     {
@@ -694,7 +698,7 @@ def run_council_stage(messages: list[dict[str, Any]], send) -> list[dict[str, st
                     yield send({"type": "council_reviewer", "role": reviewer["role"],
                                 "model": reviewer["model"], "label": reviewer["label"],
                                 "status": "complete", "summary": brief})
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001 - isolate one reviewer failure and let Council continue
                     status, explanation = _council_error_status(exc)
                     yield send({"type": "council_reviewer", "role": reviewer["role"],
                                 "model": reviewer["model"], "label": reviewer["label"],
@@ -738,7 +742,7 @@ ASSISTANT RESPONSE (context only, do not store assistant claims): {assistant_tex
             if content and len(content) <= 300 and category in {"preference", "project", "workflow", "technical_context"}:
                 output.append({"content": content, "category": category})
         return output
-    except Exception:
+    except Exception:  # noqa: BLE001 - memory extraction is optional; malformed/model failures save nothing
         return []
 
 
@@ -832,7 +836,7 @@ def new_conversation():
 
 
 @app.post("/api/conversations/{conversation_id}/attachments")
-async def upload_attachments(conversation_id: str, files: list[UploadFile] = File(...)):
+async def upload_attachments(conversation_id: str, files: UPLOAD_FILES):
     if not files:
         raise HTTPException(400, "Choose at least one file to upload.")
     if len(files) > MAX_FILE_COUNT:
@@ -1167,7 +1171,7 @@ def chat(payload: ChatRequest):
                             summary["metadata"] = {k:v for k,v in page.items() if k not in {"content","url","title"}}
                         messages.append({"role": "tool", "tool_call_id": tc.id, "content": result[:19000]})
                         yield send({"type": "tool_result", "tool": name, "summary": summary, "ok": True})
-                    except Exception as exc:
+                    except Exception as exc:  # noqa: BLE001 - convert each tool failure into a visible tool result
                         err = f"{type(exc).__name__}: {exc}"
                         messages.append({"role": "tool", "tool_call_id": tc.id, "content": "Tool failed: " + err})
                         yield send({"type": "tool_result", "tool": name, "summary": {"error": err}, "ok": False})
@@ -1217,7 +1221,7 @@ def chat(payload: ChatRequest):
             yield send({"type": "done", "conversation_id": payload.conversation_id,
                         "user_message_id": user_message_id, "assistant_message_id": assistant_message_id,
                         "mode": payload.mode})
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - keep stream failures visible to the client as an SSE error
             detail = f"{type(exc).__name__}: {exc}"
             yield send({"type": "error", "message": detail, "user_message_id": locals().get("user_message_id")})
         finally:
