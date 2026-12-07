@@ -301,7 +301,7 @@ async def response_security_headers(request, call_next):
     response = await call_next(request)
     response.headers.setdefault(
         "Content-Security-Policy",
-        "default-src 'self'; script-src 'self' https://cdn.jsdelivr.net 'sha256-3xIsH6fJ8BU/AHM8CrQk+RnKJUawe+ZSY96BoT1iHew=' 'sha256-FgO5Nzpp9FlSq4Q/UhXvaoOmfCbXbLaV0xhmqYloo/E='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data: https://cdn.jsdelivr.net; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+        "default-src 'self'; script-src 'self' https://cdn.jsdelivr.net 'sha256-uKnT7n+d61LYKYQBBiCbvnXjVexVy4mf5SeeCx+FrOY=' 'sha256-FgO5Nzpp9FlSq4Q/UhXvaoOmfCbXbLaV0xhmqYloo/E='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data: https://cdn.jsdelivr.net; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
     )
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "DENY")

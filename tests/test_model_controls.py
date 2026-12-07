@@ -710,7 +710,7 @@ def test_database_schema_is_versioned_and_unused_settings_table_is_removed(clien
         settings_table = con.execute(
             "SELECT 1 FROM sqlite_master WHERE type='table' AND name='settings'"
         ).fetchone()
-    assert version == 2
+    assert version == 3
     assert settings_table is None
 
 
@@ -855,7 +855,7 @@ def test_cdn_dependencies_have_sri_and_inline_scripts_are_hash_pinned():
         for script in re.findall(r"<script>(.*?)</script>", html, re.DOTALL)
     }
     expected = {
-        "sha256-3xIsH6fJ8BU/AHM8CrQk+RnKJUawe+ZSY96BoT1iHew=",
+        "sha256-uKnT7n+d61LYKYQBBiCbvnXjVexVy4mf5SeeCx+FrOY=",
         "sha256-FgO5Nzpp9FlSq4Q/UhXvaoOmfCbXbLaV0xhmqYloo/E=",
     }
     assert inline_hashes == expected
