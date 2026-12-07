@@ -114,7 +114,7 @@ function safeMarkdown(text){
   const walker=document.createTreeWalker(holder.content,NodeFilter.SHOW_TEXT);const textNodes=[];while(walker.nextNode())textNodes.push(walker.currentNode);
   for(const node of textNodes){let value=node.nodeValue||'';for(const [token,expression] of mathExpressions)value=value.replaceAll(token,expression);node.nodeValue=value;}
   holder.content.querySelectorAll('table').forEach(table=>{const rows=Array.from(table.rows);const columns=Math.max(1,...rows.map(row=>row.cells.length));const header=table.querySelector('thead tr');const firstHeading=header?.cells[0]?.textContent.trim()||'';const numericFirstColumn=rows.slice(header?1:0).length>0&&rows.slice(header?1:0).every(row=>/^\d+$/.test(row.cells[0]?.textContent.trim()||''));const narrowFirstColumn=firstHeading==='#'||numericFirstColumn;table.style.setProperty('--table-min-width',`${columns*8-(narrowFirstColumn?5:0)}rem`);table.style.setProperty('--table-first-column',narrowFirstColumn?'3rem':'8rem');const wrap=document.createElement('div');wrap.className='table-scroll';table.parentNode.insertBefore(wrap,table);wrap.appendChild(table);});
-  holder.content.querySelectorAll('pre').forEach(pre=>{const code=pre.querySelector('code');if(!code)return;const panel=document.createElement('div');panel.className='code-block-panel';pre.parentNode.insertBefore(panel,pre);panel.appendChild(pre);const button=document.createElement('button');button.type='button';button.className='code-copy-button';button.title='Copy code';button.setAttribute('aria-label','Copy code block');button.innerHTML='<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 6V4.8A1.8 1.8 0 0 1 8.8 3h6.4A1.8 1.8 0 0 1 17 4.8v8.4a1.8 1.8 0 0 1-1.8 1.8H14M5 7h6.2A1.8 1.8 0 0 1 13 8.8v6.4a1.8 1.8 0 0 1-1.8 1.8H4.8A1.8 1.8 0 0 1 3 15.2V8.8A1.8 1.8 0 0 1 4.8 7Z"/></svg>';button.addEventListener('click',()=>copyMessage(code.innerText||code.textContent||''));panel.appendChild(button);});
+  holder.content.querySelectorAll('pre').forEach(pre=>{const code=pre.querySelector('code');if(!code)return;const panel=document.createElement('div');panel.className='code-block-panel';pre.parentNode.insertBefore(panel,pre);panel.appendChild(pre);const button=document.createElement('button');button.type='button';button.className='code-copy-button';button.title='Copy code';button.setAttribute('aria-label','Copy code block');button.innerHTML='<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 6V4.8A1.8 1.8 0 0 1 8.8 3h6.4A1.8 1.8 0 0 1 17 4.8v8.4a1.8 1.8 0 0 1-1.8 1.8H14M5 7h6.2A1.8 1.8 0 0 1 13 8.8v6.4a1.8 1.8 0 0 1-1.8 1.8H4.8A1.8 1.8 0 0 1 3 15.2V8.8A1.8 1.8 0 0 1 4.8 7Z"/></svg>';button.addEventListener('click',()=>copyMessage(code.innerText||code.textContent||''));panel.prepend(button);});
   holder.content.querySelectorAll('a').forEach(a=>{
     a.target='_blank';a.rel='noopener noreferrer';
     const originalLabel=a.textContent.trim();
@@ -183,7 +183,7 @@ function createMessage(role,content='',attachments=[],messageId=null){
   const phase=document.createElement('div');phase.className='research-phase';
   const toggle=document.createElement('button');toggle.className='research-toggle';toggle.type='button';toggle.setAttribute('aria-expanded','false');
   const summary=document.createElement('span');summary.className='research-summary';summary.textContent='Research activity';
-  const chevron=document.createElement('span');chevron.className='research-chevron';chevron.textContent='⌄';toggle.append(summary,chevron);
+  const chevron=document.createElement('span');chevron.className='research-chevron';chevron.innerHTML='<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>';toggle.append(summary,chevron);
   const panel=document.createElement('div');panel.className='research-panel';panel.hidden=true;trace.append(phase,toggle,panel);
   toggle.addEventListener('click',()=>{const open=panel.hidden;panel.hidden=!open;toggle.setAttribute('aria-expanded',String(open));toggle.classList.toggle('expanded',open);});
   const message={row,avatar,body,role,messageId,text,trace,phase,toggle,summary,panel,toolCount:0,searchCount:0,readCount:0,otherCount:0,lastTool:null,councilReviews:{}};addMessageActions(message);return message;
@@ -196,9 +196,9 @@ function updateResearchSummary(message,active=''){
   if(message.otherCount)pieces.push(`${message.otherCount} more ${message.otherCount===1?'tool':'tools'}`);
   message.summary.textContent=active|| (pieces.length?pieces.join(', '):'Research activity');
 }
-function addResearchStatus(message,label){
-  message.trace.hidden=false;message.phase.textContent=label||'Working on your question';
-  message.trace.classList.add('has-activity');
+function addResearchStatus(message,label,active=true){
+  message.trace.hidden=false;message.phase.textContent='';message.summary.textContent=label||'Working…';
+  message.trace.classList.add('has-activity');message.trace.classList.toggle('research-working',active);
 }
 function addResearchHistoryStatus(message,label){
   if(!label)return;
@@ -248,7 +248,7 @@ function handleCouncilEvent(message,event){
     const summary=document.createElement('summary');
     const kind=document.createElement('span');kind.className='research-tool-kind';kind.textContent='Council review';
     const title=document.createElement('span');title.className='research-tool-title';title.textContent=`${event.label||'Reviewer'} · ${councilModelLabel(event.model)}`;
-    const arrow=document.createElement('span');arrow.className='research-chevron';arrow.textContent='›';summary.append(kind,title,arrow);
+    const arrow=document.createElement('span');arrow.className='research-chevron';arrow.innerHTML='<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 4 4 4-4 4"/></svg>';summary.append(kind,title,arrow);
     const content=document.createElement('div');content.className='research-tool-content';content.textContent='Review in progress…';details.append(summary,content);message.panel.appendChild(details);
     item=message.councilReviews[key]={details,content,title};
   }
@@ -279,8 +279,8 @@ function startResearchTool(message,event){
   const summary=document.createElement('summary');
   const kind=document.createElement('span');kind.className='research-tool-kind research-activity-text';kind.textContent=researchToolLabel(event.tool,true);
   const title=document.createElement('span');title.className='research-tool-title research-activity-text';title.textContent=event.label||'';
-  const arrow=document.createElement('span');arrow.className='research-chevron';arrow.textContent='›';summary.append(kind,title,arrow);
-  const content=document.createElement('div');content.className='research-tool-content';content.textContent='Working…';details.append(summary,content);message.panel.appendChild(details);
+  const arrow=document.createElement('span');arrow.className='research-chevron';arrow.innerHTML='<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 4 4 4-4 4"/></svg>';summary.append(kind,title,arrow);
+  const content=document.createElement('div');content.className='research-tool-content';details.append(summary,content);message.panel.appendChild(details);
   message.lastTool={details,kind,content,tool:event.tool};
   updateResearchSummary(message,kind.textContent+'…');
 }
@@ -388,19 +388,19 @@ async function sendMessage(options={}){
     while(true){const {value,done}=await reader.read();if(done)break;buffer+=decoder.decode(value,{stream:true});const blocks=buffer.split(/\r?\n\r?\n/);buffer=blocks.pop();
       for(const block of blocks){const line=block.split(/\r?\n/).find(part=>part.startsWith('data: '));if(!line)continue;const event=JSON.parse(line.slice(6));
         if(event.type==='status')addResearchStatus(assistant,event.label);
-        else if(event.type==='context_truncated')addResearchStatus(assistant,event.label);
+        else if(event.type==='context_truncated')addResearchStatus(assistant,event.label,false);
         else if(event.type==='council_reviewer')handleCouncilEvent(assistant,event);
-        else if(event.type==='council_complete')addResearchStatus(assistant,event.partial?`Partial Council: ${event.completed} of ${event.total} reviews completed.`:'Council reviews complete; checking their claims.');
+        else if(event.type==='council_complete')addResearchStatus(assistant,event.partial?`Partial Council: ${event.completed} of ${event.total} reviews completed.`:'Council reviews complete.',false);
         else if(event.type==='tool_start')startResearchTool(assistant,event);
         else if(event.type==='tool_result')finishResearchTool(assistant,event);
-        else if(event.type==='token'){currentAssistantText+=event.text;renderAssistant(assistant,currentAssistantText);}
-        else if(event.type==='memory_saved'&&event.count)addResearchStatus(assistant,'Saved selected long-term context');
+        else if(event.type==='token'){if(!currentAssistantText){assistant.trace.classList.remove('research-working');assistant.phase.textContent='';if(assistant.panel.children.length)updateResearchSummary(assistant);else assistant.trace.hidden=true;}currentAssistantText+=event.text;renderAssistant(assistant,currentAssistantText);}
+        else if(event.type==='memory_saved'&&event.count)addResearchStatus(assistant,'Saved selected long-term context',false);
         else if(event.type==='error'){if(event.user_message_id)userMessage.messageId=event.user_message_id;throw new Error(event.message);}
         else if(event.type==='done'){userMessage.messageId=event.user_message_id||userMessage.messageId;}
       }
     }
     assistant.row.classList.remove('processing');assistant.avatar.classList.remove('processing');assistant.actions.hidden=false;if(!currentAssistantText)assistant.text.textContent='No response text was received.';await loadConversations();
-  }catch(error){assistant.row.classList.remove('processing');assistant.avatar.classList.remove('processing');assistant.actions.hidden=false;assistant.trace.classList.remove('research-working');assistant.lastTool?.details.classList.remove('is-active');const message='**Cloud encountered an error**\n\n'+String(error.message||error);currentAssistantText+=(currentAssistantText?'\n\n':'')+message;renderAssistant(assistant,currentAssistantText);addResearchStatus(assistant,'Request failed: '+String(error.message||error));toast('Cloud request failed.',true);}
+  }catch(error){assistant.row.classList.remove('processing');assistant.avatar.classList.remove('processing');assistant.actions.hidden=false;assistant.trace.classList.remove('research-working');assistant.lastTool?.details.classList.remove('is-active');const message='**Cloud encountered an error**\n\n'+String(error.message||error);currentAssistantText+=(currentAssistantText?'\n\n':'')+message;renderAssistant(assistant,currentAssistantText);addResearchStatus(assistant,'Request failed: '+String(error.message||error),false);toast('Cloud request failed.',true);}
   finally{isSending=false;$('promptInput').disabled=false;updateSendState();$('promptInput').focus();await loadConversations();}
 }
 async function saveSettings(){
