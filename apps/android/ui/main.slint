@@ -1,15 +1,14 @@
 import { Button, LineEdit, ScrollView } from "std-widgets.slint";
 
 export component MainWindow inherits Window {
-    title: "ClaudeX";
+    title: "Cloud";
     background: #171717;
     preferred-width: 420px;
     preferred-height: 820px;
 
     in-out property <bool> connected: false;
-    in-out property <string> status: "Connect to your ClaudeX server.";
+    in-out property <string> status: "Connect to a Cloud inference service.";
     in-out property <string> transcript: "";
-    in-out property <string> selected_mode: "chat";
     in-out property <string> server_url: "";
     in-out property <string> access_token: "";
     in-out property <[string]> conversation-titles: [];
@@ -18,7 +17,7 @@ export component MainWindow inherits Window {
     callback new-chat-request;
     callback refresh-chats-request;
     callback conversation-selected(int);
-    callback send-request(string, string);
+    callback send-request(string);
     callback settings-request;
 
     if !root.connected: VerticalLayout {
@@ -31,20 +30,20 @@ export component MainWindow inherits Window {
             background: transparent;
         }
         Text {
-            text: "✳ ClaudeX";
+            text: "✳ Cloud";
             color: #e8e8e8;
             font-size: 30px;
             horizontal-alignment: center;
         }
         Text {
-            text: "Connect to your ClaudeX server";
+            text: "Connect to a Cloud inference service";
             color: #a5a5a5;
             font-size: 15px;
             horizontal-alignment: center;
         }
 
         server-input := LineEdit {
-            placeholder-text: "https://your-claudex-server";
+            placeholder-text: "https://your-cloud-inference-service";
             vertical-stretch: 0;
             text <=> root.server_url;
         }
@@ -65,7 +64,7 @@ export component MainWindow inherits Window {
             horizontal-alignment: center;
         }
         Text {
-            text: "The server URL must use HTTPS. Connection details are stored in this app's private data.\nMade with Slint";
+            text: "Chat history stays in this app's private storage. Prompts are sent to the configured inference service.\nMade with Slint";
             color: #777777;
             font-size: 12px;
             wrap: word-wrap;
@@ -80,7 +79,7 @@ export component MainWindow inherits Window {
         HorizontalLayout {
             spacing: 8px;
             Text {
-                text: "✳ ClaudeX";
+                text: "✳ Cloud";
                 color: #e8e8e8;
                 font-size: 21px;
                 vertical-alignment: center;
@@ -111,20 +110,10 @@ export component MainWindow inherits Window {
             }
         }
 
-        HorizontalLayout {
-            spacing: 6px;
-            Button {
-                text: "Chat";
-                clicked => { root.selected_mode = "chat"; }
-            }
-            Button {
-                text: "Research";
-                clicked => { root.selected_mode = "research"; }
-            }
-            Button {
-                text: "Council";
-                clicked => { root.selected_mode = "council"; }
-            }
+        Text {
+            text: "Chat · history stored on this device";
+            color: #777777;
+            font-size: 12px;
         }
 
         Text {
@@ -151,11 +140,11 @@ export component MainWindow inherits Window {
             message-input := LineEdit {
                 placeholder-text: "How can I help today?";
                 horizontal-stretch: 1;
-                accepted => root.send-request(self.text, root.selected_mode);
+                accepted => root.send-request(self.text);
             }
             Button {
                 text: "↑";
-                clicked => root.send-request(message-input.text, root.selected_mode);
+                clicked => root.send-request(message-input.text);
             }
         }
     }

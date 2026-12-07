@@ -20,7 +20,7 @@ window.fetch = async (input, init={}) => {
   let request = makeRequest(token);
   let response = await nativeFetch(request.requestInput, request.options);
   if (remoteMode || response.status !== 401 || target.origin !== location.origin) return response;
-  const enteredToken = window.prompt('This ClaudeX server requires an access token. Enter the server token:');
+  const enteredToken = window.prompt('This Cloud server requires an access token. Enter the server token:');
   if (!enteredToken) return response;
   sessionStorage.setItem('claudex_local_access_token', enteredToken.trim());
   request = makeRequest(enteredToken.trim());
@@ -29,6 +29,8 @@ window.fetch = async (input, init={}) => {
   return response;
 };
 let activeConversation = null;
+let selectedProjectId = localStorage.getItem('cloud_selected_project') || 'all';
+let projects = [];
 let isSending = false;
 let currentAssistantText = '';
 const mathTimers = new WeakMap();
@@ -173,7 +175,7 @@ function createMessage(role,content='',attachments=[],messageId=null){
   const avatar=document.createElement('div');avatar.className='message-avatar'+(role==='assistant'?' assistant-avatar':'');
   if(role==='assistant')avatar.innerHTML='<span class="orbit-dot orbit-one"></span><span class="orbit-dot orbit-two"></span><span class="orbit-dot orbit-three"></span>';
   const body=document.createElement('div');body.className='message-body';
-  const label=document.createElement('div');label.className='message-label';label.textContent=role==='assistant'?'ClaudeX':'';
+  const label=document.createElement('div');label.className='message-label';label.textContent=role==='assistant'?'Cloud':'';
   const trace=document.createElement('section');trace.className='research-activity';trace.hidden=true;
   const text=document.createElement('div');text.className='message-text';
   if(role==='user')text.textContent=content;else{text.innerHTML=safeMarkdown(content);typeset(text);}
@@ -314,15 +316,25 @@ async function loadConfig(){
   const response=await fetch('/api/config');const config=await response.json();
   modelCatalog=config.models||{};selectedModel=config.model;selectedEffort=config.effort||defaultEffort(config.model);$('autoThink').checked=config.auto_think;
   $('effortValue').textContent=selectedEffort;setComposerModel(config.model);renderModelMenu();
-  $('keyHelp').textContent=config.has_api_key?'A key is saved locally. Enter a new key only to replace it.':'Add your NVIDIA API key to use ClaudeX.';
+  $('keyHelp').textContent=config.has_api_key?'A key is saved locally. Enter a new key only to replace it.':'Add your NVIDIA API key to use Cloud.';
   $('apiKey').placeholder=config.has_api_key?'Saved locally · enter a new key to replace':'nvapi-…';
   $('displayName').value=localStorage.getItem('claudex_display_name')||'';
   if(!config.has_api_key)showModal('settingsModal');
 }
+async function loadProjects(){
+  const response=await fetch('/api/projects',{cache:'no-store'});if(!response.ok)throw new Error('Could not load projects.');projects=await response.json();
+  if(selectedProjectId!=='all'&&selectedProjectId!=='unfiled'&&!projects.some(project=>project.id===selectedProjectId)){selectedProjectId='all';localStorage.setItem('cloud_selected_project','all');}
+  const list=$('projectList');list.innerHTML='';
+  const entries=[{id:'all',name:'All chats'},{id:'unfiled',name:'Unfiled'},...projects];
+  entries.forEach(project=>{const row=document.createElement('div');row.className='project-row';const button=document.createElement('button');button.type='button';button.className='project-item'+(selectedProjectId===project.id?' selected':'');button.textContent=project.name;button.title=project.name;button.setAttribute('aria-pressed',String(selectedProjectId===project.id));button.onclick=()=>selectProject(project.id);row.appendChild(button);if(projects.some(item=>item.id===project.id)){const actions=document.createElement('button');actions.type='button';actions.className='project-actions';actions.textContent='⋯';actions.title=`Actions for ${project.name}`;actions.setAttribute('aria-label',`Actions for ${project.name}`);actions.onclick=event=>{event.stopPropagation();showProjectActions(project);};row.appendChild(actions);}list.appendChild(row);});
+}
+async function selectProject(projectId){if(isSending)return;selectedProjectId=projectId;localStorage.setItem('cloud_selected_project',projectId);activeConversation=null;pendingAttachments=[];renderPendingAttachments();sessionStorage.removeItem('claudex_active_conversation');showWelcome();await loadProjects();await loadConversations();$('sidebar').classList.remove('open');}
+async function createProject(){const name=window.prompt('Project name');if(name===null)return;const clean=name.trim();if(!clean)return;try{const response=await fetch('/api/projects',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:clean})});const data=await response.json();if(!response.ok)throw new Error(data.detail||'Could not create project.');await selectProject(data.id);toast('Project created.');}catch(error){toast(error.message,true);}}
+async function showProjectActions(project){const action=window.prompt(`Project: ${project.name}\nType rename or delete.`);if(action===null)return;if(action.trim().toLowerCase()==='rename'){const name=window.prompt('New project name',project.name);if(name===null)return;try{const response=await fetch(`/api/projects/${encodeURIComponent(project.id)}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name.trim()})});const data=await response.json();if(!response.ok)throw new Error(data.detail||'Could not rename project.');await loadProjects();toast('Project renamed.');}catch(error){toast(error.message,true);}return;}if(action.trim().toLowerCase()==='delete'&&window.confirm(`Delete “${project.name}”? Its chats will remain under Unfiled.`)){try{const response=await fetch(`/api/projects/${encodeURIComponent(project.id)}`,{method:'DELETE'});const data=await response.json();if(!response.ok)throw new Error(data.detail||'Could not delete project.');if(selectedProjectId===project.id){selectedProjectId='unfiled';localStorage.setItem('cloud_selected_project','unfiled');}await loadProjects();await loadConversations();toast('Project deleted. Its chats remain under Unfiled.');}catch(error){toast(error.message,true);}}}
 async function loadConversations(){
-  const response=await fetch('/api/conversations',{cache:'no-store'});const conversations=await response.json();const list=$('conversationList');list.innerHTML='';
+  const query=selectedProjectId==='all'?'':`?project_id=${encodeURIComponent(selectedProjectId)}`;const response=await fetch('/api/conversations'+query,{cache:'no-store'});const conversations=await response.json();const list=$('conversationList');list.innerHTML='';
   // Defend against stale servers or cached API payloads that still contain
-  // abandoned placeholder rows from an older ClaudeX build.
+  // abandoned placeholder rows from an older Cloud build.
   const visibleConversations=conversations.filter(conversation=>(conversation.preview||'').trim().length>0);
   visibleConversations.forEach(conversation=>list.appendChild(createConversationRow(conversation)));
 }
@@ -345,12 +357,12 @@ async function deleteConversation(conversation){if(!await confirmDeleteChat(conv
 function startNewChat(){if(isSending)return;activeConversation=null;pendingAttachments=[];renderPendingAttachments();sessionStorage.removeItem('claudex_active_conversation');showWelcome();loadConversations();$('promptInput').focus();}
 async function openConversation(id){
   const response=await fetch('/api/conversations/'+id);if(!response.ok){sessionStorage.removeItem('claudex_active_conversation');activeConversation=null;showWelcome();return;}
-  const data=await response.json();activeConversation=id;pendingAttachments=data.pending_attachments||[];renderPendingAttachments();sessionStorage.setItem('claudex_active_conversation',id);$('workspaceTitle').textContent=data.conversation.title||'Chat';$('messageFeed').innerHTML='';
+  const data=await response.json();if(selectedProjectId==='all'||(data.conversation.project_id||null)!==(selectedProjectId==='unfiled'?null:selectedProjectId)){selectedProjectId=data.conversation.project_id||'unfiled';localStorage.setItem('cloud_selected_project',selectedProjectId);await loadProjects();}activeConversation=id;pendingAttachments=data.pending_attachments||[];renderPendingAttachments();sessionStorage.setItem('claudex_active_conversation',id);$('workspaceTitle').textContent=data.conversation.title||'Chat';$('messageFeed').innerHTML='';
   if(!data.messages.length){showWelcome();$('workspaceTitle').textContent=data.conversation.title||'New chat';}
   const activityByAssistant=groupResearchEvents(data.events);
   data.messages.forEach(saved=>{const message=createMessage(saved.role,saved.content,saved.attachments||[],saved.id);if(saved.role==='assistant')restoreResearchActivity(message,activityByAssistant.get(String(saved.id)));});await loadConversations();
 }
-async function ensureConversation(){if(activeConversation)return activeConversation;const response=await fetch('/api/conversations',{method:'POST'});const data=await response.json();activeConversation=data.id;sessionStorage.setItem('claudex_active_conversation',data.id);return data.id;}
+async function ensureConversation(){if(activeConversation)return activeConversation;const projectId=selectedProjectId!=='all'&&selectedProjectId!=='unfiled'?selectedProjectId:null;const response=await fetch('/api/conversations',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({project_id:projectId})});const data=await response.json();activeConversation=data.id;sessionStorage.setItem('claudex_active_conversation',data.id);return data.id;}
 async function sendMessage(options={}){
   if(isSending||isUploadingFiles)return;const typedPrompt=options.editedText??$('promptInput').value;const hasFiles=!options.messageId&&pendingAttachments.length>0;if(!typedPrompt.trim()&&!hasFiles)return;
   const sendingAttachments=options.messageId?[]:[...pendingAttachments];
@@ -388,7 +400,7 @@ async function sendMessage(options={}){
       }
     }
     assistant.row.classList.remove('processing');assistant.avatar.classList.remove('processing');assistant.actions.hidden=false;if(!currentAssistantText)assistant.text.textContent='No response text was received.';await loadConversations();
-  }catch(error){assistant.row.classList.remove('processing');assistant.avatar.classList.remove('processing');assistant.actions.hidden=false;assistant.trace.classList.remove('research-working');assistant.lastTool?.details.classList.remove('is-active');const message='**ClaudeX encountered an error**\n\n'+String(error.message||error);currentAssistantText+=(currentAssistantText?'\n\n':'')+message;renderAssistant(assistant,currentAssistantText);addResearchStatus(assistant,'Request failed: '+String(error.message||error));toast('ClaudeX request failed.',true);}
+  }catch(error){assistant.row.classList.remove('processing');assistant.avatar.classList.remove('processing');assistant.actions.hidden=false;assistant.trace.classList.remove('research-working');assistant.lastTool?.details.classList.remove('is-active');const message='**Cloud encountered an error**\n\n'+String(error.message||error);currentAssistantText+=(currentAssistantText?'\n\n':'')+message;renderAssistant(assistant,currentAssistantText);addResearchStatus(assistant,'Request failed: '+String(error.message||error));toast('Cloud request failed.',true);}
   finally{isSending=false;$('promptInput').disabled=false;updateSendState();$('promptInput').focus();await loadConversations();}
 }
 async function saveSettings(){
@@ -437,6 +449,7 @@ $('sendBtn').addEventListener('click',sendMessage);
 $('promptInput').addEventListener('input',()=>{autoResize();updateSendState();});
 $('promptInput').addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendMessage();}});
 $('newChatWide').addEventListener('click',startNewChat);$('homeButton').addEventListener('click',startNewChat);$('refreshHistory').addEventListener('click',loadConversations);$('historyNav').addEventListener('click',()=>{});
+$('createProject').addEventListener('click',createProject);
 $('chatMode').addEventListener('click',()=>setMode('chat'));$('researchMode').addEventListener('click',()=>setMode('research'));$('councilMode').addEventListener('click',()=>setMode(councilMode?'chat':'council'));$('autoThink').addEventListener('change',()=>setMode($('autoThink').checked?'research':'chat'));
 $('settingsNav').addEventListener('click',()=>showModal('settingsModal'));$('saveSettings').addEventListener('click',saveSettings);$('testConnection').addEventListener('click',async()=>{if($('apiKey').value.trim())await saveSettings();$('connectionStatus').textContent='Checking NVIDIA connection…';try{const response=await fetch('/api/test-key',{method:'POST'});const data=await response.json();if(!response.ok)throw new Error(data.detail||'Connection failed');$('connectionStatus').textContent='NVIDIA connection is working.';toast('Connection successful.');}catch(error){$('connectionStatus').textContent=error.message;toast(error.message,true);}});
 $('showKey').addEventListener('click',()=>{const field=$('apiKey');field.type=field.type==='password'?'text':'password';$('showKey').textContent=field.type==='password'?'Show':'Hide';});
@@ -456,4 +469,4 @@ $('cancelDeleteChat').addEventListener('click',()=>settleDeleteChatConfirmation(
 document.addEventListener('click',event=>{const chip=event.target.closest('[data-prompt]');if(chip){$('promptInput').value=chip.dataset.prompt;autoResize();$('promptInput').focus();}});
 $('openSidebar').addEventListener('click',()=>$('sidebar').classList.add('open'));$('closeSidebar').addEventListener('click',()=>$('sidebar').classList.remove('open'));document.addEventListener('keydown',event=>{if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='u'){event.preventDefault();$('fileInput').click();}if(event.key==='Escape'){if(!$('deleteConfirmModal').hidden&&$('deleteConfirmModal').classList.contains('open'))settleDeleteChatConfirmation(false);$('sidebar').classList.remove('open');closePickers();$('addFilesMenu').hidden=true;$('addFiles').setAttribute('aria-expanded','false');}});
 
-(async()=>{try{await loadConfig();updateSendState();await loadConversations();const saved=sessionStorage.getItem('claudex_active_conversation');if(saved)await openConversation(saved);else showWelcome();}catch(error){toast('Could not initialize ClaudeX: '+error.message,true);}})();
+(async()=>{try{await loadConfig();updateSendState();await loadProjects();await loadConversations();const saved=sessionStorage.getItem('claudex_active_conversation');if(saved)await openConversation(saved);else showWelcome();}catch(error){toast('Could not initialize Cloud: '+error.message,true);}})();

@@ -31,7 +31,7 @@ LAZY_RUNTIME_MODULES = (
 
 def main() -> int:
     if not (ROOT / "static" / "index.html").is_file():
-        raise SystemExit("ClaudeX static frontend was not found.")
+        raise SystemExit("Cloud static frontend was not found.")
     DEST.mkdir(parents=True, exist_ok=True)
     for old in DEST.glob("claudex-backend*"):
         if old.is_file():

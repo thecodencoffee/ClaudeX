@@ -1,6 +1,6 @@
-# Contributing to ClaudeX
+# Contributing to Cloud
 
-Thanks for considering a contribution. ClaudeX is an experimental, local-first research assistant. Contributions should improve real behavior while preserving its privacy-conscious local setup, documented model allowlist, and honest description of what has and has not been verified.
+Thanks for considering a contribution. Cloud is an experimental, local-first research assistant. Contributions should improve real behavior while preserving its local data model, documented model allowlist, and honest description of what has and has not been verified.
 
 ## Before you start
 
@@ -29,7 +29,7 @@ Use Python 3.11 or newer, Node.js for the browser syntax check, and an NVIDIA AP
 python -m venv .venv
 ```
 
-Activate the environment (`source .venv/bin/activate` on Linux/macOS or `.venv\\Scripts\\Activate.ps1` in PowerShell), then install the development requirements:
+Activate the environment (`source .venv/bin/activate` on Linux/macOS or `.venv\Scripts\Activate.ps1` in PowerShell), then install the development requirements:
 
 ```bash
 python -m pip install -r requirements-dev.txt

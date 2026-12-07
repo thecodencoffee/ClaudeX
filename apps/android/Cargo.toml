@@ -28,7 +28,7 @@ min_sdk_version = 26
 target_sdk_version = 35
 
 [package.metadata.android.application]
-label = "ClaudeX"
+label = "Cloud"
 debuggable = true
 extract_native_libs = true
 

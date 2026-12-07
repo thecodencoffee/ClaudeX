@@ -2,7 +2,7 @@
 name = "claudex-desktop"
 version = "0.1.0"
 edition = "2024"
-description = "ClaudeX desktop shell built with Iced"
+description = "Cloud desktop shell built with Iced"
 
 [dependencies]
 directories = "6"

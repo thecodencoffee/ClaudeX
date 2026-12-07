@@ -17,7 +17,7 @@ fn project_root() -> std::path::PathBuf {
     std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../..")
         .canonicalize()
-        .expect("ClaudeX project root is missing")
+        .expect("Cloud project root is missing")
 }
 
 #[tauri::command]
@@ -93,7 +93,7 @@ fn start_backend(app: AppHandle, state: State<'_, BackendProcess>) -> Result<Str
 
     let child = command
         .spawn()
-        .map_err(|e| format!("Could not start ClaudeX Python backend: {e}"))?;
+        .map_err(|e| format!("Could not start Cloud Python backend: {e}"))?;
     *process = Some(child);
     *state.port.lock().map_err(|_| "Backend port lock failed")? = Some(port);
     let address = format!("127.0.0.1:{port}");
@@ -107,7 +107,7 @@ fn start_backend(app: AppHandle, state: State<'_, BackendProcess>) -> Result<Str
                 *process = None;
                 *state.port.lock().map_err(|_| "Backend port lock failed")? = None;
                 return Err(format!(
-                    "ClaudeX Python backend exited during startup ({status})."
+                    "Cloud Python backend exited during startup ({status})."
                 ));
             }
         }
@@ -118,7 +118,7 @@ fn start_backend(app: AppHandle, state: State<'_, BackendProcess>) -> Result<Str
         let _ = child.wait();
     }
     *state.port.lock().map_err(|_| "Backend port lock failed")? = None;
-    Err("ClaudeX backend did not start within 30 seconds.".into())
+    Err("Cloud backend did not start within 30 seconds.".into())
 }
 
 #[tauri::command]
@@ -136,7 +136,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![start_backend])
         .build(tauri::generate_context!())
-        .expect("error while building ClaudeX")
+        .expect("error while building Cloud")
         .run(|app, event| {
             if matches!(event, tauri::RunEvent::Exit) {
                 if let Some(process) = app.try_state::<BackendProcess>() {

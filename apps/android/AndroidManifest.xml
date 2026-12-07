@@ -6,7 +6,7 @@
     <application
         android:allowBackup="false"
         android:hasCode="false"
-        android:label="ClaudeX"
+        android:label="Cloud"
         android:theme="@android:style/Theme.Material.NoActionBar"
         android:usesCleartextTraffic="false">
         <activity

@@ -20,25 +20,24 @@ struct ServerConfig {
 
 struct AppState {
     config: Mutex<Option<ServerConfig>>,
-    conversation_ids: Mutex<Vec<String>>,
+    conversations: Mutex<Vec<LocalConversation>>,
     active_conversation: Mutex<Option<String>>,
+    sending: Mutex<bool>,
+    storage_error: Mutex<Option<String>>,
     config_path: PathBuf,
+    conversations_path: PathBuf,
 }
 
-#[derive(Deserialize)]
-struct ConversationSummary {
-    id: String,
-    title: String,
-}
-
-#[derive(Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 struct ChatMessage {
     role: String,
     content: String,
 }
 
-#[derive(Deserialize)]
-struct ConversationResponse {
+#[derive(Clone, Serialize, Deserialize)]
+struct LocalConversation {
+    id: String,
+    title: String,
     messages: Vec<ChatMessage>,
 }
 
@@ -118,9 +117,9 @@ fn response_error(response: Response) -> String {
         })
         .unwrap_or(body);
     if detail.is_empty() {
-        format!("ClaudeX server returned HTTP {status}.")
+        format!("Cloud server returned HTTP {status}.")
     } else {
-        format!("ClaudeX server returned HTTP {status}: {detail}")
+        format!("Cloud server returned HTTP {status}: {detail}")
     }
 }
 
@@ -137,13 +136,51 @@ fn save_config(path: &Path, config: &ServerConfig) -> Result<(), String> {
         .map_err(|error| format!("Could not save connection settings: {error}"))
 }
 
+fn new_conversation_id() -> String {
+    let time = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|value| value.as_nanos())
+        .unwrap_or_default();
+    format!("{time:032x}")
+}
+
+fn persist_conversations(state: &AppState) -> Result<(), String> {
+    ensure_storage_available(state)?;
+    if let Some(parent) = state.conversations_path.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|error| format!("Could not create private chat storage: {error}"))?;
+    }
+    let conversations = state
+        .conversations
+        .lock()
+        .map_err(|_| "On-device chat list is unavailable.".to_string())?;
+    let temporary = state.conversations_path.with_extension("tmp");
+    let encoded = serde_json::to_vec(&*conversations)
+        .map_err(|error| format!("Could not encode on-device chats: {error}"))?;
+    fs::write(&temporary, encoded)
+        .map_err(|error| format!("Could not save on-device chats: {error}"))?;
+    fs::rename(&temporary, &state.conversations_path)
+        .map_err(|error| format!("Could not save on-device chats: {error}"))
+}
+
+fn ensure_storage_available(state: &AppState) -> Result<(), String> {
+    let storage_error = state
+        .storage_error
+        .lock()
+        .map_err(|_| "On-device chat storage is unavailable.".to_string())?;
+    match storage_error.as_ref() {
+        Some(error) => Err(error.clone()),
+        None => Ok(()),
+    }
+}
+
 fn get_config(state: &AppState) -> Result<ServerConfig, String> {
     state
         .config
         .lock()
         .map_err(|_| "Connection settings are unavailable.".to_string())?
         .clone()
-        .ok_or_else(|| "Connect to your ClaudeX server first.".to_string())
+        .ok_or_else(|| "Connect to your Cloud inference service first.".to_string())
 }
 
 fn ui_status(ui: &Weak<MainWindow>, status: impl Into<String>) {
@@ -167,59 +204,46 @@ fn ui_transcript(ui: &Weak<MainWindow>, transcript: String) {
 }
 
 fn load_conversations(ui: Weak<MainWindow>, state: Arc<AppState>) {
-    thread::spawn(move || {
-        let result = (|| {
-            let config = get_config(&state)?;
-            let response = api_request(&config, "/api/conversations")?
-                .send()
-                .map_err(|error| format!("Could not load chats: {error}"))?;
-            if !response.status().is_success() {
-                return Err(response_error(response));
-            }
-            let chats = response
-                .json::<Vec<ConversationSummary>>()
-                .map_err(|error| format!("Could not read chat list: {error}"))?;
-            let ids = chats.iter().map(|chat| chat.id.clone()).collect::<Vec<_>>();
-            let titles = chats
+    let result = state
+        .conversations
+        .lock()
+        .map(|conversations| {
+            conversations
                 .iter()
                 .map(|chat| SharedString::from(chat.title.as_str()))
-                .collect::<Vec<_>>();
-            *state
-                .conversation_ids
-                .lock()
-                .map_err(|_| "Chat list is unavailable.".to_string())? = ids;
-            Ok(titles)
-        })();
-
-        match result {
-            Ok(titles) => {
-                let weak = ui.clone();
-                let _ = slint::invoke_from_event_loop(move || {
-                    if let Some(ui) = weak.upgrade() {
-                        ui.set_conversation_titles(ModelRc::new(VecModel::from(titles)));
-                        ui.set_status("Connected to ClaudeX.".into());
-                    }
-                });
-            }
-            Err(error) => ui_status(&ui, error),
+                .collect::<Vec<_>>()
+        })
+        .map_err(|_| "On-device chat list is unavailable.".to_string());
+    match result {
+        Ok(titles) => {
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(ui) = ui.upgrade() {
+                    ui.set_conversation_titles(ModelRc::new(VecModel::from(titles)));
+                    let status = ensure_storage_available(&state)
+                        .err()
+                        .unwrap_or_else(|| "Chats are stored on this device.".into());
+                    ui.set_status(status.into());
+                }
+            });
         }
-    });
+        Err(error) => ui_status(&ui, error),
+    }
 }
 
 fn connect(ui: Weak<MainWindow>, state: Arc<AppState>, origin: String, token: String) {
-    ui_status(&ui, "Connecting securely to ClaudeX…");
+    ui_status(&ui, "Connecting securely to Cloud inference…");
     thread::spawn(move || {
         let result = (|| {
             let config = validate_config(&origin, &token)?;
             let response = api_request(&config, "/api/config")?
                 .send()
-                .map_err(|error| format!("Could not reach ClaudeX: {error}"))?;
+                .map_err(|error| format!("Could not reach Cloud: {error}"))?;
             if !response.status().is_success() {
                 return Err(response_error(response));
             }
             let _: serde_json::Value = response
                 .json()
-                .map_err(|error| format!("ClaudeX returned an invalid response: {error}"))?;
+                .map_err(|error| format!("Cloud returned an invalid response: {error}"))?;
             save_config(&state.config_path, &config)?;
             *state
                 .config
@@ -234,7 +258,7 @@ fn connect(ui: Weak<MainWindow>, state: Arc<AppState>, origin: String, token: St
                 let _ = slint::invoke_from_event_loop(move || {
                     if let Some(ui) = weak.upgrade() {
                         ui.set_connected(true);
-                        ui.set_status("Connected. Choose a chat or start a new one.".into());
+                        ui.set_status("Connected. Chat history remains on this device.".into());
                     }
                 });
                 load_conversations(ui, state);
@@ -245,151 +269,180 @@ fn connect(ui: Weak<MainWindow>, state: Arc<AppState>, origin: String, token: St
 }
 
 fn create_conversation(ui: Weak<MainWindow>, state: Arc<AppState>) {
-    ui_status(&ui, "Starting a new chat…");
-    thread::spawn(move || {
-        let result = (|| {
-            let config = get_config(&state)?;
-            let response = post_request(&config, "/api/conversations")?
-                .json(&serde_json::json!({}))
-                .send()
-                .map_err(|error| format!("Could not start a new chat: {error}"))?;
-            if !response.status().is_success() {
-                return Err(response_error(response));
-            }
-            let conversation = response
-                .json::<ConversationSummary>()
-                .map_err(|error| format!("Could not read the new chat: {error}"))?;
-            *state
-                .active_conversation
-                .lock()
-                .map_err(|_| "Active chat is unavailable.".to_string())? = Some(conversation.id);
-            Ok(())
-        })();
-        match result {
-            Ok(()) => {
-                ui_transcript(&ui, String::new());
-                load_conversations(ui, state);
-            }
-            Err(error) => ui_status(&ui, error),
+    if let Err(error) = ensure_storage_available(&state) {
+        ui_status(&ui, error);
+        return;
+    }
+    let conversation = LocalConversation {
+        id: new_conversation_id(),
+        title: "New chat".into(),
+        messages: Vec::new(),
+    };
+    let result: Result<(), String> = (|| {
+        state
+            .conversations
+            .lock()
+            .map_err(|_| "On-device chat list is unavailable.".to_string())?
+            .insert(0, conversation.clone());
+        persist_conversations(&state)?;
+        *state
+            .active_conversation
+            .lock()
+            .map_err(|_| "Active chat is unavailable.".to_string())? = Some(conversation.id);
+        Ok(())
+    })();
+    match result {
+        Ok(()) => {
+            ui_transcript(&ui, String::new());
+            load_conversations(ui, state);
         }
-    });
+        Err(error) => ui_status(&ui, error),
+    }
 }
 
 fn select_conversation(ui: Weak<MainWindow>, state: Arc<AppState>, index: usize) {
-    let id = state
-        .conversation_ids
+    let conversation = state
+        .conversations
         .lock()
         .ok()
-        .and_then(|ids| ids.get(index).cloned());
-    let Some(id) = id else {
+        .and_then(|chats| chats.get(index).cloned());
+    let Some(conversation) = conversation else {
         ui_status(
             &ui,
             "That chat is no longer available. Refresh and try again.",
         );
         return;
     };
-    ui_status(&ui, "Loading chat…");
-    thread::spawn(move || {
-        let result = (|| {
-            let config = get_config(&state)?;
-            let response = api_request(&config, &format!("/api/conversations/{id}"))?
-                .send()
-                .map_err(|error| format!("Could not load chat: {error}"))?;
-            if !response.status().is_success() {
-                return Err(response_error(response));
-            }
-            let conversation = response
-                .json::<ConversationResponse>()
-                .map_err(|error| format!("Could not read chat: {error}"))?;
-            let transcript = conversation
-                .messages
-                .into_iter()
-                .map(|message| {
-                    let speaker = if message.role == "assistant" {
-                        "ClaudeX"
-                    } else {
-                        "You"
-                    };
-                    format!("{speaker}: {}", message.content)
-                })
-                .collect::<Vec<_>>()
-                .join("\n\n");
-            *state
-                .active_conversation
-                .lock()
-                .map_err(|_| "Active chat is unavailable.".to_string())? = Some(id);
-            Ok(transcript)
-        })();
-        match result {
-            Ok(transcript) => {
-                ui_transcript(&ui, transcript);
-                ui_status(&ui, "Chat ready.");
-            }
-            Err(error) => ui_status(&ui, error),
-        }
-    });
+    let transcript = conversation
+        .messages
+        .iter()
+        .map(|message| {
+            let speaker = if message.role == "assistant" {
+                "Cloud"
+            } else {
+                "You"
+            };
+            format!("{speaker}: {}", message.content)
+        })
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    if let Ok(mut active) = state.active_conversation.lock() {
+        *active = Some(conversation.id);
+    }
+    ui_transcript(&ui, transcript);
+    ui_status(&ui, "Chat ready. Stored on this device.");
 }
 
-fn send_message(ui: Weak<MainWindow>, state: Arc<AppState>, message: String, mode: String) {
+fn send_message(ui: Weak<MainWindow>, state: Arc<AppState>, message: String) {
     let message = message.trim().to_owned();
     if message.is_empty() {
         ui_status(&ui, "Write a message first.");
         return;
     }
-
-    let mut transcript = ui
-        .upgrade()
-        .map(|window| window.get_transcript().to_string())
-        .unwrap_or_default();
-    if !transcript.is_empty() {
-        transcript.push_str("\n\n");
+    if let Err(error) = ensure_storage_available(&state) {
+        ui_status(&ui, error);
+        return;
     }
-    transcript.push_str("You: ");
-    transcript.push_str(&message);
-    transcript.push_str("\n\nClaudeX: ");
+    if let Err(error) = get_config(&state) {
+        ui_status(&ui, error);
+        return;
+    }
+    let Ok(mut sending) = state.sending.lock() else {
+        ui_status(&ui, "Chat request state is unavailable.");
+        return;
+    };
+    if *sending {
+        ui_status(&ui, "Wait for the current response to finish first.");
+        return;
+    }
+    *sending = true;
+    drop(sending);
+
+    let conversation_id = match state.active_conversation.lock() {
+        Ok(active) => active.clone(),
+        Err(_) => {
+            ui_status(&ui, "Active chat is unavailable.");
+            return;
+        }
+    }
+    .unwrap_or_else(new_conversation_id);
+    let outbound: Result<Vec<ChatMessage>, String> = (|| {
+        let mut chats = state
+            .conversations
+            .lock()
+            .map_err(|_| "On-device chat list is unavailable.".to_string())?;
+        let index = chats
+            .iter()
+            .position(|chat| chat.id == conversation_id)
+            .unwrap_or_else(|| {
+                chats.insert(
+                    0,
+                    LocalConversation {
+                        id: conversation_id.clone(),
+                        title: "New chat".into(),
+                        messages: Vec::new(),
+                    },
+                );
+                0
+            });
+        let chat = &mut chats[index];
+        if chat.messages.is_empty() {
+            chat.title = message.chars().take(58).collect::<String>();
+        }
+        chat.messages.push(ChatMessage {
+            role: "user".into(),
+            content: message,
+        });
+        let messages = chat
+            .messages
+            .iter()
+            .rev()
+            .take(26)
+            .cloned()
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect::<Vec<_>>();
+        drop(chats);
+        *state
+            .active_conversation
+            .lock()
+            .map_err(|_| "Active chat is unavailable.".to_string())? =
+            Some(conversation_id.clone());
+        persist_conversations(&state)?;
+        Ok(messages)
+    })();
+    let messages = match outbound {
+        Ok(messages) => messages,
+        Err(error) => {
+            if let Ok(mut sending) = state.sending.lock() {
+                *sending = false;
+            }
+            ui_status(&ui, error);
+            return;
+        }
+    };
+    let mut transcript = messages
+        .iter()
+        .map(|message| {
+            let speaker = if message.role == "assistant" {
+                "Cloud"
+            } else {
+                "You"
+            };
+            format!("{speaker}: {}", message.content)
+        })
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    transcript.push_str("\n\nCloud: ");
     ui_transcript(&ui, transcript.clone());
-    ui_status(&ui, "ClaudeX is responding…");
+    ui_status(&ui, "Generating. Chat history is stored on this device.");
 
     thread::spawn(move || {
         let result = (|| {
             let config = get_config(&state)?;
-            let conversation_id = match state
-                .active_conversation
-                .lock()
-                .map_err(|_| "Active chat is unavailable.".to_string())?
-                .clone()
-            {
-                Some(id) => id,
-                None => {
-                    let response = post_request(&config, "/api/conversations")?
-                        .json(&serde_json::json!({}))
-                        .send()
-                        .map_err(|error| format!("Could not start a chat: {error}"))?;
-                    if !response.status().is_success() {
-                        return Err(response_error(response));
-                    }
-                    let chat = response
-                        .json::<ConversationSummary>()
-                        .map_err(|error| format!("Could not read new chat: {error}"))?;
-                    *state
-                        .active_conversation
-                        .lock()
-                        .map_err(|_| "Active chat is unavailable.".to_string())? =
-                        Some(chat.id.clone());
-                    chat.id
-                }
-            };
-
-            let response = post_request(&config, "/api/chat")?
-                .json(&serde_json::json!({
-                    "conversation_id": conversation_id,
-                    "message": message,
-                    "mode": mode,
-                    "council_mode": mode == "council",
-                    "auto_think": true,
-                    "auto_memory": true,
-                    "attachment_ids": []
-                }))
+            let response = post_request(&config, "/api/mobile/chat")?
+                .json(&serde_json::json!({"messages": messages}))
                 .send()
                 .map_err(|error| format!("Could not send message: {error}"))?;
             if !response.status().is_success() {
@@ -397,14 +450,36 @@ fn send_message(ui: Weak<MainWindow>, state: Arc<AppState>, message: String, mod
             }
 
             read_stream(response, &ui, &mut transcript)?;
+            if let Some(reply) = transcript
+                .rsplit_once("\n\nCloud: ")
+                .map(|(_, reply)| reply)
+                && !reply.trim().is_empty()
+            {
+                let mut chats = state
+                    .conversations
+                    .lock()
+                    .map_err(|_| "On-device chat list is unavailable.".to_string())?;
+                if let Some(chat) = chats.iter_mut().find(|chat| chat.id == conversation_id) {
+                    chat.messages.push(ChatMessage {
+                        role: "assistant".into(),
+                        content: reply.to_owned(),
+                    });
+                }
+                drop(chats);
+                persist_conversations(&state)?;
+            }
             load_conversations(ui.clone(), Arc::clone(&state));
             Ok(())
         })();
 
+        if let Ok(mut sending) = state.sending.lock() {
+            *sending = false;
+        }
+
         if let Err(error) = result {
             ui_status(&ui, error);
         } else {
-            ui_status(&ui, "Response complete.");
+            ui_status(&ui, "Response complete. Chat history is on this device.");
         }
     });
 }
@@ -428,7 +503,7 @@ fn read_stream(
             continue;
         };
         let event = serde_json::from_str::<StreamEvent>(data.trim())
-            .map_err(|error| format!("ClaudeX sent an invalid response event: {error}"))?;
+            .map_err(|error| format!("Cloud sent an invalid response event: {error}"))?;
         match event.kind.as_str() {
             "token" => {
                 transcript.push_str(&event.text);
@@ -446,10 +521,52 @@ fn launch(config_dir: PathBuf) -> Result<(), slint::PlatformError> {
     let ui = MainWindow::new()?;
     let state = Arc::new(AppState {
         config: Mutex::new(None),
-        conversation_ids: Mutex::new(Vec::new()),
+        conversations: Mutex::new(Vec::new()),
         active_conversation: Mutex::new(None),
+        sending: Mutex::new(false),
+        storage_error: Mutex::new(None),
         config_path: config_dir.join("connection.json"),
+        conversations_path: config_dir.join("conversations.json"),
     });
+
+    match fs::read(&state.conversations_path) {
+        Ok(bytes) => match serde_json::from_slice::<Vec<LocalConversation>>(&bytes) {
+            Ok(conversations) => {
+                if let Ok(mut saved) = state.conversations.lock() {
+                    *saved = conversations;
+                }
+            }
+            Err(_) => {
+                if let Ok(mut error) = state.storage_error.lock() {
+                    *error = Some(
+                        "Saved chats could not be read. Chat storage is locked to protect the existing file."
+                            .into(),
+                    );
+                }
+            }
+        },
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(_) => {
+            if let Ok(mut storage_error) = state.storage_error.lock() {
+                *storage_error = Some(
+                    "Saved chats could not be opened. Chat storage is locked to protect existing data."
+                        .into(),
+                );
+            }
+        }
+    }
+    if let Ok(conversations) = state.conversations.lock() {
+        let titles = conversations
+            .iter()
+            .map(|chat| SharedString::from(chat.title.as_str()))
+            .collect::<Vec<_>>();
+        ui.set_conversation_titles(ModelRc::new(VecModel::from(titles)));
+        ui.set_connected(true);
+        ui.set_status(
+            "Chat history is on this device. Connect an inference service in Settings to send a prompt."
+                .into(),
+        );
+    }
 
     {
         let weak = ui.as_weak();
@@ -483,13 +600,8 @@ fn launch(config_dir: PathBuf) -> Result<(), slint::PlatformError> {
     {
         let weak = ui.as_weak();
         let state = Arc::clone(&state);
-        ui.on_send_request(move |message, mode| {
-            send_message(
-                weak.clone(),
-                Arc::clone(&state),
-                message.to_string(),
-                mode.to_string(),
-            );
+        ui.on_send_request(move |message| {
+            send_message(weak.clone(), Arc::clone(&state), message.to_string());
         });
     }
     {
@@ -497,7 +609,7 @@ fn launch(config_dir: PathBuf) -> Result<(), slint::PlatformError> {
         ui.on_settings_request(move || {
             if let Some(ui) = weak.upgrade() {
                 ui.set_connected(false);
-                ui.set_status("Update the HTTPS server URL or access token.".into());
+                ui.set_status("Update the HTTPS inference URL or access token.".into());
             }
         });
     }
@@ -525,6 +637,6 @@ fn android_main(app: slint::android::AndroidApp) {
         return;
     };
     if let Err(error) = launch(data_dir) {
-        eprintln!("ClaudeX stopped: {error}");
+        eprintln!("Cloud stopped: {error}");
     }
 }

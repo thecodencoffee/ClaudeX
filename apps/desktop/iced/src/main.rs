@@ -35,7 +35,7 @@ impl App {
     fn new() -> (Self, Task<Message>) {
         let controller = WebViewController::new(
             WebViewConfig::default().html(
-                "<!doctype html><html><body style='background:#171717;color:#aaa;font:16px sans-serif'>Starting ClaudeX…</body></html>",
+                "<!doctype html><html><body style='background:#171717;color:#aaa;font:16px sans-serif'>Starting Cloud…</body></html>",
             ),
         );
 
@@ -56,16 +56,16 @@ impl App {
         match message {
             Message::WindowFound(Some(id)) => {
                 self.window_id = Some(id);
-                self.status = Some("Starting the local ClaudeX service…".into());
+                self.status = Some("Starting the local Cloud service…".into());
                 start_backend_task(Arc::clone(&self.backend), Arc::clone(&self.shutdown))
             }
             Message::WindowFound(None) => {
-                self.status = Some("Could not find the ClaudeX window.".into());
+                self.status = Some("Could not find the Cloud window.".into());
                 Task::none()
             }
             Message::BackendStarted(Ok(address)) => {
                 let Some(window_id) = self.window_id else {
-                    self.status = Some("Could not initialize the ClaudeX window.".into());
+                    self.status = Some("Could not initialize the Cloud window.".into());
                     return Task::none();
                 };
                 self.webview = WebViewController::new(
@@ -73,11 +73,11 @@ impl App {
                         .url(address)
                         .devtools(cfg!(debug_assertions)),
                 );
-                self.status = Some("Opening ClaudeX…".into());
+                self.status = Some("Opening Cloud…".into());
                 self.webview.create_task(window_id, Message::WebViewCreated)
             }
             Message::BackendStarted(Err(error)) => {
-                self.status = Some(format!("ClaudeX could not start: {error}"));
+                self.status = Some(format!("Cloud could not start: {error}"));
                 Task::none()
             }
             Message::WebViewCreated(Ok(())) => {
@@ -87,7 +87,7 @@ impl App {
                 Task::none()
             }
             Message::WebViewCreated(Err(error)) => {
-                self.status = Some(format!("ClaudeX window failed to open: {error}"));
+                self.status = Some(format!("Cloud window failed to open: {error}"));
                 Task::none()
             }
         }
@@ -100,7 +100,7 @@ impl App {
                 .height(Length::Fill)
                 .into()
         } else {
-            container(text(self.status.as_deref().unwrap_or("Starting ClaudeX…")))
+            container(text(self.status.as_deref().unwrap_or("Starting Cloud…")))
                 .width(Length::Fill)
                 .height(Length::Fill)
                 .center(Length::Fill)
@@ -164,12 +164,12 @@ fn project_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../..")
         .canonicalize()
-        .expect("ClaudeX project root is missing")
+        .expect("Cloud project root is missing")
 }
 
 fn app_data_dir() -> Result<PathBuf, String> {
-    let dirs = ProjectDirs::from("com", "ClaudeX", "ClaudeX")
-        .ok_or("Could not determine the ClaudeX user-data directory.")?;
+    let dirs = ProjectDirs::from("com", "Cloud", "Cloud")
+        .ok_or("Could not determine the Cloud user-data directory.")?;
     let path = dirs.data_dir().to_path_buf();
     std::fs::create_dir_all(&path).map_err(|error| error.to_string())?;
     Ok(path)
@@ -208,7 +208,7 @@ fn start_backend_process() -> Result<(Child, String), String> {
         let executable = std::env::current_exe()
             .map_err(|error| error.to_string())?
             .parent()
-            .ok_or("Could not locate the ClaudeX application directory.")?
+            .ok_or("Could not locate the Cloud application directory.")?
             .join("resources/backend")
             .join(if cfg!(windows) {
                 "claudex-backend.exe"
@@ -238,7 +238,7 @@ fn start_backend_process() -> Result<(Child, String), String> {
 
     let mut child = command
         .spawn()
-        .map_err(|error| format!("Could not start the ClaudeX Python backend: {error}"))?;
+        .map_err(|error| format!("Could not start the Cloud Python backend: {error}"))?;
     let address = format!("127.0.0.1:{port}");
     let deadline = Instant::now() + Duration::from_secs(30);
 
@@ -248,7 +248,7 @@ fn start_backend_process() -> Result<(Child, String), String> {
         }
         if let Some(status) = child.try_wait().map_err(|error| error.to_string())? {
             return Err(format!(
-                "ClaudeX Python backend exited during startup ({status})."
+                "Cloud Python backend exited during startup ({status})."
             ));
         }
         thread::sleep(Duration::from_millis(150));
@@ -256,12 +256,12 @@ fn start_backend_process() -> Result<(Child, String), String> {
 
     let _ = child.kill();
     let _ = child.wait();
-    Err("ClaudeX backend did not start within 30 seconds.".into())
+    Err("Cloud backend did not start within 30 seconds.".into())
 }
 
 fn main() -> iced::Result {
     iced::application(App::new, App::update, App::view)
-        .title("ClaudeX")
+        .title("Cloud")
         .theme(|_| Theme::Dark)
         .window(iced::window::Settings {
             size: iced::Size::new(1120.0, 780.0),

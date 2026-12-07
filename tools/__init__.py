@@ -1,1 +1,1 @@
-"""ClaudeX tool implementations."""
+"""Cloud tool implementations."""

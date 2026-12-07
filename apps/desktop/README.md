@@ -1,6 +1,6 @@
-# ClaudeX desktop
+# Cloud desktop
 
-The Windows and Linux desktop window is a native [Iced](https://iced.rs/) application. It starts the Python backend as a child process and embeds the existing ClaudeX interface with `iced_wry`; this preserves the current chat UI while Iced owns the native application window and lifecycle.
+The Windows and Linux desktop window is a native [Iced](https://iced.rs/) application. It starts the Python backend as a child process and embeds the existing Cloud interface with `iced_wry`; this preserves the current chat UI while Iced owns the native application window and lifecycle.
 
 ## Development
 
@@ -10,7 +10,7 @@ From this directory, run:
 npm run desktop:dev
 ```
 
-The Iced launcher uses the repository `.venv` Python in debug builds when it is available, and falls back to `python` on Windows or `python3` on Linux. Configure NVIDIA credentials in ClaudeX settings as usual.
+The Iced launcher uses the repository `.venv` Python in debug builds when it is available, and falls back to `python` on Windows or `python3` on Linux. Configure NVIDIA credentials in Cloud settings as usual. Existing installations retain the legacy ClaudeX application-data folder so their local database and `.env` remain available after upgrading.
 
 ## Release build
 
