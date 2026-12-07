@@ -28,8 +28,8 @@ This document records what exists today before any functional changes. Names of 
 
 - Browser/server development: `./run.sh` creates `.venv` if absent, installs `requirements.txt`, and starts `python app.py`. Alternatively, activate the environment, install dependencies, then run `python app.py`. The default address is `http://127.0.0.1:8765`.
 - Desktop development: from `apps/desktop`, run `npm run desktop:dev`. The Iced launcher starts the local Python backend, waits for it, and embeds the existing browser interface. Linux builds need WebKitGTK 4.1 development files; Windows uses WebView2.
-- Android development: from `apps/desktop`, run `npm run android:dev` with the Android SDK/NDK and Rust targets installed and a device connected. Android connects to an HTTPS Cloud inference service; it does not run the model locally.
-- Container: `docker build -t cloud .`, then run the image with a persistent volume mounted at `/data`. The image listens on port `8765` and includes a `/healthz` health check. Remote deployment requires a strong `CLAUDEX_ACCESS_TOKEN`, a matching allowed-host configuration, and TLS provided by the deployment/reverse proxy.
+- Android development: from `apps/desktop`, run `npm run android:dev` with the Android SDK/NDK and Rust targets installed and a device connected. Android connects to an HTTPS CLOUD inference service; it does not run the model locally.
+- Container: `docker build -t cloud .`, then run the image with a persistent volume mounted at `/data`. The image listens on port `8765` and includes a `/healthz` health check. Remote deployment requires a strong `CLOUD_ACCESS_TOKEN`, a matching allowed-host configuration, and TLS provided by the deployment/reverse proxy.
 - Tests and CI: `python -m pytest -q`; the workflow also runs coverage, Ruff lint/format checks, `node --check static/app.js`, and `pip-audit -r requirements.txt` on Python 3.11–3.13. CI has a separate Docker build/health job.
 
 ### Folder map
@@ -75,14 +75,14 @@ The Slint app keeps its own conversation list in a JSON file in private app stor
 ### Current behavior
 
 - In the browser, the user enters a key in the Settings form. The page sends it over same-origin HTTPS/HTTP to `POST /api/settings`; it is not returned from `/api/config`, which exposes only `has_api_key`.
-- The server validates the shape, writes `NVIDIA_API_KEY` to the configured `.env` file, attempts mode `0600`, and loads the setting into the server process. The data directory is set to `0700` and the SQLite file to `0600` where the operating system permits those modes.
-- `get_api_key()` reads `CLAUDEX_API_KEY` first and falls back to `NVIDIA_API_KEY`. `nvidia_client()` uses that key in the OpenAI SDK client. With default configuration the base URL is `https://integrate.api.nvidia.com/v1`; the key is used for model inference and the connection test.
-- The Android client stores a server URL and Cloud access token, not the NVIDIA provider key. Inference is performed by the configured Cloud service.
+- The server validates the shape, writes `CLOUD_API_KEY` to the configured `.env` file, attempts mode `0600`, and loads the setting into the server process. The data directory is set to `0700` and the SQLite file to `0600` where the operating system permits those modes.
+- `get_api_key()` reads `CLOUD_API_KEY` first and falls back to `CLOUD_API_KEY`. `nvidia_client()` uses that key in the OpenAI SDK client. With default configuration the base URL is `https://integrate.api.nvidia.com/v1`; the key is used for model inference and the connection test.
+- The Android client stores a server URL and Cloud access token, not the NVIDIA provider key. Inference is performed by the configured CLOUD service.
 - Logging uses a formatter that redacts strings matching NVIDIA key and Bearer-token patterns. API errors from the chat path are generally converted to generic user-facing messages.
 
 ### Security findings to carry into later phases
 
-1. **Provider destination is configurable.** `CLAUDEX_BASE_URL` can replace the NVIDIA API base URL with an arbitrary compatible endpoint. Consequently the current implementation does not guarantee that the API key is sent only to NVIDIA, despite the target security rule. Do not silently remove this compatibility option; the later security design must decide how to preserve user setups while making the destination explicit and safe.
+1. **Provider destination is configurable.** `CLOUD_BASE_URL` can replace the NVIDIA API base URL with an arbitrary compatible endpoint. Consequently the current implementation does not guarantee that the API key is sent only to NVIDIA, despite the target security rule. Do not silently remove this compatibility option; the later security design must decide how to preserve user setups while making the destination explicit and safe.
 2. **Local storage protects against other ordinary accounts, not all local threats.** The provider key is stored in plaintext in `.env`. File mode restrictions help on Unix-like systems, but do not provide encryption at rest, protect against same-account malware, or guarantee equivalent ACLs on every platform.
 3. **Remote service is a shared single-tenant application.** The remote token is a shared bearer secret. SQLite tables are not partitioned by authenticated user, and the request identity is not mapped to per-user data. A remote deployment with multiple users would share access to the same conversations and saved memories; it is not multi-user-isolated authentication.
 4. **TLS is outside the Python server's default listener.** `python app.py` defaults to loopback, but a network-bound/reverse-proxy deployment must terminate HTTPS correctly. Bearer tokens and request bodies must not cross an untrusted network in cleartext.

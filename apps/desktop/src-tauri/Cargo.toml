@@ -1,4 +1,5 @@
 [package]
+# legacy alias: dormant Tauri crate names are retained for existing build metadata.
 name = "claudex"
 version = "0.1.0"
 description = "A Tauri App"

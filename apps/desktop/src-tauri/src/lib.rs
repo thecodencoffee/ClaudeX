@@ -42,6 +42,7 @@ fn start_backend(app: AppHandle, state: State<'_, BackendProcess>) -> Result<Str
     *state.port.lock().map_err(|_| "Backend port lock failed")? = None;
 
     let port = portpicker::pick_unused_port().ok_or("Could not reserve a local port")?;
+    // legacy alias: Tauri's old bundle ID is retained to keep its installed data path.
     let app_data = app.path().app_data_dir().map_err(|e| e.to_string())?;
     std::fs::create_dir_all(&app_data).map_err(|e| e.to_string())?;
 
@@ -61,17 +62,20 @@ fn start_backend(app: AppHandle, state: State<'_, BackendProcess>) -> Result<Str
         };
         command
             .arg(root.join("app.py"))
-            .env("CLAUDEX_APP_DIR", &root)
-            .env("CLAUDEX_STATIC_DIR", root.join("static"));
+            .env("CLOUD_APP_DIR", &root)
+            .env("CLOUD_STATIC_DIR", root.join("static"));
         command
     };
 
     #[cfg(not(debug_assertions))]
     let mut command = {
         let resource_dir = app.path().resource_dir().map_err(|e| e.to_string())?;
+        // legacy alias: this dormant scaffold may still have the old sidecar in a bundle.
         #[cfg(windows)]
+        // legacy alias: retain the previously packaged backend sidecar filename.
         let executable = resource_dir.join("resources/backend/claudex-backend.exe");
         #[cfg(not(windows))]
+        // legacy alias: retain the previously packaged backend sidecar filename.
         let executable = resource_dir.join("resources/backend/claudex-backend");
         if !executable.is_file() {
             return Err(format!(
@@ -83,10 +87,10 @@ fn start_backend(app: AppHandle, state: State<'_, BackendProcess>) -> Result<Str
     };
 
     command
-        .env("CLAUDEX_PORT", port.to_string())
-        .env("CLAUDEX_HOST", "127.0.0.1")
-        .env("CLAUDEX_DATA_DIR", app_data.join("data"))
-        .env("CLAUDEX_ENV_FILE", app_data.join(".env"))
+        .env("CLOUD_PORT", port.to_string())
+        .env("CLOUD_HOST", "127.0.0.1")
+        .env("CLOUD_DATA_DIR", app_data.join("data"))
+        .env("CLOUD_ENV_FILE", app_data.join(".env"))
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());

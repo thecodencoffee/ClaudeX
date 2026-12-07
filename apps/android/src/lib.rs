@@ -117,9 +117,9 @@ fn response_error(response: Response) -> String {
         })
         .unwrap_or(body);
     if detail.is_empty() {
-        format!("Cloud server returned HTTP {status}.")
+        format!("CLOUD server returned HTTP {status}.")
     } else {
-        format!("Cloud server returned HTTP {status}: {detail}")
+        format!("CLOUD server returned HTTP {status}: {detail}")
     }
 }
 
@@ -180,7 +180,7 @@ fn get_config(state: &AppState) -> Result<ServerConfig, String> {
         .lock()
         .map_err(|_| "Connection settings are unavailable.".to_string())?
         .clone()
-        .ok_or_else(|| "Connect to your Cloud inference service first.".to_string())
+        .ok_or_else(|| "Connect to your CLOUD inference service first.".to_string())
 }
 
 fn ui_status(ui: &Weak<MainWindow>, status: impl Into<String>) {
@@ -231,19 +231,19 @@ fn load_conversations(ui: Weak<MainWindow>, state: Arc<AppState>) {
 }
 
 fn connect(ui: Weak<MainWindow>, state: Arc<AppState>, origin: String, token: String) {
-    ui_status(&ui, "Connecting securely to Cloud inference…");
+    ui_status(&ui, "Connecting securely to CLOUD inference…");
     thread::spawn(move || {
         let result = (|| {
             let config = validate_config(&origin, &token)?;
             let response = api_request(&config, "/api/config")?
                 .send()
-                .map_err(|error| format!("Could not reach Cloud: {error}"))?;
+                .map_err(|error| format!("Could not reach CLOUD: {error}"))?;
             if !response.status().is_success() {
                 return Err(response_error(response));
             }
             let _: serde_json::Value = response
                 .json()
-                .map_err(|error| format!("Cloud returned an invalid response: {error}"))?;
+                .map_err(|error| format!("CLOUD returned an invalid response: {error}"))?;
             save_config(&state.config_path, &config)?;
             *state
                 .config
@@ -318,7 +318,7 @@ fn select_conversation(ui: Weak<MainWindow>, state: Arc<AppState>, index: usize)
         .iter()
         .map(|message| {
             let speaker = if message.role == "assistant" {
-                "Cloud"
+                "CLOUD"
             } else {
                 "You"
             };
@@ -426,7 +426,7 @@ fn send_message(ui: Weak<MainWindow>, state: Arc<AppState>, message: String) {
         .iter()
         .map(|message| {
             let speaker = if message.role == "assistant" {
-                "Cloud"
+                "CLOUD"
             } else {
                 "You"
             };
@@ -434,7 +434,7 @@ fn send_message(ui: Weak<MainWindow>, state: Arc<AppState>, message: String) {
         })
         .collect::<Vec<_>>()
         .join("\n\n");
-    transcript.push_str("\n\nCloud: ");
+    transcript.push_str("\n\nCLOUD: ");
     ui_transcript(&ui, transcript.clone());
     ui_status(&ui, "Generating. Chat history is stored on this device.");
 
@@ -451,7 +451,7 @@ fn send_message(ui: Weak<MainWindow>, state: Arc<AppState>, message: String) {
 
             read_stream(response, &ui, &mut transcript)?;
             if let Some(reply) = transcript
-                .rsplit_once("\n\nCloud: ")
+                .rsplit_once("\n\nCLOUD: ")
                 .map(|(_, reply)| reply)
                 && !reply.trim().is_empty()
             {
@@ -503,7 +503,7 @@ fn read_stream(
             continue;
         };
         let event = serde_json::from_str::<StreamEvent>(data.trim())
-            .map_err(|error| format!("Cloud sent an invalid response event: {error}"))?;
+            .map_err(|error| format!("CLOUD sent an invalid response event: {error}"))?;
         match event.kind.as_str() {
             "token" => {
                 transcript.push_str(&event.text);
@@ -637,6 +637,6 @@ fn android_main(app: slint::android::AndroidApp) {
         return;
     };
     if let Err(error) = launch(data_dir) {
-        eprintln!("Cloud stopped: {error}");
+        eprintln!("CLOUD stopped: {error}");
     }
 }

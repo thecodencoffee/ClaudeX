@@ -130,7 +130,7 @@
 .message-attachments{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 .message-attachment-chip{font-size:11px;background:#292929}
 
-/* Chat turns: user bubbles align right; ClaudeX stays in the left reading column. */
+/* Chat turns: user bubbles align right; CLOUD stays in the left reading column. */
 .message-row.user{width:min(720px,100%);display:flex;justify-content:flex-end;margin:15px auto 24px}
 .message-row.user .message-avatar,.message-row.user .message-label{display:none}
 .message-row.user .message-body{width:min(615px,100%);flex:none}

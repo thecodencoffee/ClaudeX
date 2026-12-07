@@ -35,9 +35,9 @@ jobs:
       - run: docker build -t cloud-ci .
       - name: Start and verify the container
         run: |
-          docker run -d --name claudex-ci -p 127.0.0.1:8765:8765 \
-            -e CLAUDEX_ACCESS_TOKEN=ci-test-token-0123456789abcdef0123456789abcdef \
-            -e CLAUDEX_ALLOWED_HOSTS=localhost,127.0.0.1 \
+          docker run -d --name cloud-ci -p 127.0.0.1:8765:8765 \
+            -e CLOUD_ACCESS_TOKEN=ci-test-token-0123456789abcdef0123456789abcdef \
+            -e CLOUD_ALLOWED_HOSTS=localhost,127.0.0.1 \
             cloud-ci
           for attempt in $(seq 1 30); do
             if curl --fail --silent http://127.0.0.1:8765/healthz; then exit 0; fi

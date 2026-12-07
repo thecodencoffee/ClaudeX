@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 fn main() {
     let manifest = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("manifest directory"));
+    // legacy alias: installed bundles may still provide this backend sidecar name.
     let sidecar_name = if cfg!(windows) {
         "claudex-backend.exe"
     } else {

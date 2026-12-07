@@ -48,6 +48,40 @@ def test_config_separates_model_names_descriptions_and_effort_options(client):
     assert config["effort"] == "Medium"
 
 
+def test_cloud_environment_value_wins_over_legacy_alias(monkeypatch, caplog):
+    monkeypatch.setattr(claudex, "_legacy_aliases_logged", set())
+    monkeypatch.setenv("CLOUD_ACCESS_TOKEN", "new-token")
+    monkeypatch.setenv("CLAUDEX_ACCESS_TOKEN", "old-token")
+    assert claudex.get_env("CLOUD_ACCESS_TOKEN") == "new-token"
+    assert "Legacy environment alias" not in caplog.text
+
+
+def test_legacy_only_environment_value_works_and_logs_once(monkeypatch, caplog):
+    monkeypatch.setattr(claudex, "_legacy_aliases_logged", set())
+    monkeypatch.delenv("CLOUD_BASE_URL", raising=False)
+    monkeypatch.setenv("CLAUDEX_BASE_URL", "http://localhost:11434/v1")
+    assert claudex.get_env("CLOUD_BASE_URL") == "http://localhost:11434/v1"
+    assert claudex.get_env("CLOUD_BASE_URL") == "http://localhost:11434/v1"
+    assert caplog.text.count("Legacy environment alias CLAUDEX_BASE_URL") == 1
+    assert "localhost:11434" not in caplog.text
+
+
+def test_assistant_identity_and_configured_model_are_explicit(client):
+    conversation = client.post("/api/conversations").json()["id"]
+    messages = claudex.build_context(
+        conversation,
+        "What model powers you?",
+        auto_think=False,
+        model="configured/vendor-model",
+    )
+    system = messages[0]["content"]
+    assert "You are CLOUD" in system
+    assert "not a human" in system
+    assert "Never claim to be human, Claude, or made by Anthropic" in system
+    assert "Selected model ID: configured/vendor-model" in system
+    assert "say that you are unsure" in system
+
+
 @pytest.mark.parametrize(
     ("model", "effort", "expected"),
     [
@@ -527,7 +561,7 @@ def test_long_conversation_reports_omitted_history_in_stream(client, monkeypatch
 
 def test_browser_has_local_access_token_prompt_and_session_storage():
     script = (claudex.STATIC / "app.js").read_text(encoding="utf-8")
-    assert "claudex_local_access_token" in script
+    assert "cloud_local_access_token" in script
     assert "server requires an access token" in script
     assert "Messages can contain up to 32,000 characters" in script
 
@@ -687,6 +721,8 @@ def test_public_url_guard_blocks_private_and_metadata_addresses(monkeypatch, add
 
 def test_custom_openai_compatible_model_and_ollama_endpoint(monkeypatch):
     monkeypatch.setenv("NVIDIA_MODEL", "llama3.2")
+    monkeypatch.delenv("CLOUD_MODEL", raising=False)
+    monkeypatch.delenv("CLOUD_BASE_URL", raising=False)
     monkeypatch.setenv("CLAUDEX_BASE_URL", "http://localhost:11434/v1")
     monkeypatch.delenv("NVIDIA_API_KEY", raising=False)
     monkeypatch.delenv("CLAUDEX_API_KEY", raising=False)
@@ -855,7 +891,7 @@ def test_cdn_dependencies_have_sri_and_inline_scripts_are_hash_pinned():
         for script in re.findall(r"<script>(.*?)</script>", html, re.DOTALL)
     }
     expected = {
-        "sha256-uKnT7n+d61LYKYQBBiCbvnXjVexVy4mf5SeeCx+FrOY=",
+        "sha256-wQQVJN/8lLXc3LhL0w0BYpqufR8uBJ6TZQdoRtKrHT8=",
         "sha256-FgO5Nzpp9FlSq4Q/UhXvaoOmfCbXbLaV0xhmqYloo/E=",
     }
     assert inline_hashes == expected

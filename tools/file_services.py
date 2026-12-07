@@ -566,7 +566,7 @@ def create_markdown_pdf(title: str, content: str, destination: Path) -> None:
         strip=True,
     )
     soup = BeautifulSoup(rendered, "html.parser")
-    with tempfile.TemporaryDirectory(prefix="claudex-math-") as temporary:
+    with tempfile.TemporaryDirectory(prefix="cloud-math-") as temporary:
         math_dir = Path(temporary)
         story: list[Any] = [Paragraph(html.escape(title), styles["pdf_title"])]
         story.extend(_pdf_flowables(soup, styles, math_dir, [0]))

@@ -2,10 +2,10 @@ FROM python:3.11-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    CLAUDEX_HOST=0.0.0.0 \
-    CLAUDEX_APP_DIR=/app \
-    CLAUDEX_DATA_DIR=/data \
-    CLAUDEX_ENV_FILE=/data/.env
+    CLOUD_HOST=0.0.0.0 \
+    CLOUD_APP_DIR=/app \
+    CLOUD_DATA_DIR=/data \
+    CLOUD_ENV_FILE=/data/.env
 WORKDIR /app
 COPY requirements.txt ./requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt

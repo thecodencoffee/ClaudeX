@@ -1,5 +1,5 @@
 name: Bug report
-description: Report a reproducible ClaudeX problem.
+description: Report a reproducible CLOUD problem.
 title: "[Bug]: "
 labels: [bug]
 body:

@@ -195,7 +195,7 @@ def get_results(urls: list[str], max_chars: int = 18000) -> list[dict[str, Any]]
         raise ValueError("Provide at least one URL to fetch.")
     pages: list[dict[str, Any] | None] = [None] * len(unique_urls)
     with ThreadPoolExecutor(
-        max_workers=min(8, len(unique_urls)), thread_name_prefix="claudex-fetch"
+        max_workers=min(8, len(unique_urls)), thread_name_prefix="cloud-fetch"
     ) as pool:
         futures = {
             pool.submit(fetch_page, url): index for index, url in enumerate(unique_urls)

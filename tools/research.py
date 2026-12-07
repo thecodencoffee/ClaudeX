@@ -323,6 +323,7 @@ def numerical_experiment(args: dict[str, Any]) -> dict[str, Any]:
             "relative_tolerance": tolerance,
         },
         "hypotheses": {"a": str(args["hypothesis_a"]), "b": str(args["hypothesis_b"])},
+        # legacy alias: saved experiment records use this persisted algorithm ID.
         "algorithm": "claudex_grid_compare_v1",
         "algorithm_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
         "samples": samples,

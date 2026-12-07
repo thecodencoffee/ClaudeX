@@ -1,6 +1,6 @@
-# Contributing to Cloud
+# Contributing to CLOUD
 
-Thanks for considering a contribution. Cloud is an experimental, local-first research assistant. Contributions should improve real behavior while preserving its local data model, documented model allowlist, and honest description of what has and has not been verified.
+Thanks for considering a contribution. CLOUD is an experimental, local-first research assistant. Contributions should improve real behavior while preserving its local data model, documented model allowlist, and honest description of what has and has not been verified.
 
 ## Before you start
 

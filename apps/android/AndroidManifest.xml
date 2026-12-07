@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- legacy alias: keep this package ID so Android retains existing private data. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.claudex.android">
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35" />
@@ -6,13 +7,14 @@
     <application
         android:allowBackup="false"
         android:hasCode="false"
-        android:label="Cloud"
+        android:label="CLOUD"
         android:theme="@android:style/Theme.Material.NoActionBar"
         android:usesCleartextTraffic="false">
         <activity
             android:name="android.app.NativeActivity"
             android:configChanges="orientation|screenSize|keyboardHidden"
             android:exported="true">
+            <!-- legacy alias: this is the existing Rust native-library name. -->
             <meta-data android:name="android.app.lib_name" android:value="claudex_android" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

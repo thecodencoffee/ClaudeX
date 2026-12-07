@@ -35,7 +35,7 @@ impl App {
     fn new() -> (Self, Task<Message>) {
         let controller = WebViewController::new(
             WebViewConfig::default().html(
-                "<!doctype html><html><body style='background:#171717;color:#aaa;font:16px sans-serif'>Starting Cloud…</body></html>",
+                "<!doctype html><html><body style='background:#171717;color:#aaa;font:16px sans-serif'>Starting CLOUD…</body></html>",
             ),
         );
 
@@ -56,16 +56,16 @@ impl App {
         match message {
             Message::WindowFound(Some(id)) => {
                 self.window_id = Some(id);
-                self.status = Some("Starting the local Cloud service…".into());
+                self.status = Some("Starting the local CLOUD service…".into());
                 start_backend_task(Arc::clone(&self.backend), Arc::clone(&self.shutdown))
             }
             Message::WindowFound(None) => {
-                self.status = Some("Could not find the Cloud window.".into());
+                self.status = Some("Could not find the CLOUD window.".into());
                 Task::none()
             }
             Message::BackendStarted(Ok(address)) => {
                 let Some(window_id) = self.window_id else {
-                    self.status = Some("Could not initialize the Cloud window.".into());
+                    self.status = Some("Could not initialize the CLOUD window.".into());
                     return Task::none();
                 };
                 self.webview = WebViewController::new(
@@ -73,11 +73,11 @@ impl App {
                         .url(address)
                         .devtools(cfg!(debug_assertions)),
                 );
-                self.status = Some("Opening Cloud…".into());
+                self.status = Some("Opening CLOUD…".into());
                 self.webview.create_task(window_id, Message::WebViewCreated)
             }
             Message::BackendStarted(Err(error)) => {
-                self.status = Some(format!("Cloud could not start: {error}"));
+                self.status = Some(format!("CLOUD could not start: {error}"));
                 Task::none()
             }
             Message::WebViewCreated(Ok(())) => {
@@ -87,7 +87,7 @@ impl App {
                 Task::none()
             }
             Message::WebViewCreated(Err(error)) => {
-                self.status = Some(format!("Cloud window failed to open: {error}"));
+                self.status = Some(format!("CLOUD window failed to open: {error}"));
                 Task::none()
             }
         }
@@ -100,7 +100,7 @@ impl App {
                 .height(Length::Fill)
                 .into()
         } else {
-            container(text(self.status.as_deref().unwrap_or("Starting Cloud…")))
+            container(text(self.status.as_deref().unwrap_or("Starting CLOUD…")))
                 .width(Length::Fill)
                 .height(Length::Fill)
                 .center(Length::Fill)
@@ -127,7 +127,7 @@ fn start_backend_task(
 ) -> Task<Message> {
     let (sender, receiver) = oneshot::channel();
     let spawn_result = thread::Builder::new()
-        .name("claudex-backend-startup".into())
+        .name("cloud-backend-startup".into())
         .spawn(move || {
             let result = start_backend_process().and_then(|(mut child, address)| {
                 if shutdown.load(Ordering::SeqCst) {
@@ -164,7 +164,7 @@ fn project_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../..")
         .canonicalize()
-        .expect("Cloud project root is missing")
+        .expect("CLOUD project root is missing")
 }
 
 fn app_data_dir() -> Result<PathBuf, String> {
@@ -176,6 +176,7 @@ fn app_data_dir() -> Result<PathBuf, String> {
 }
 
 fn legacy_app_data_dir() -> Result<PathBuf, String> {
+    // legacy alias: this is the original installed-data namespace; do not rename it.
     let dirs = ProjectDirs::from("com", "ClaudeX", "ClaudeX")
         .ok_or("Could not determine the previous Cloud user-data directory.")?;
     Ok(dirs.data_dir().to_path_buf())
@@ -208,8 +209,8 @@ fn start_backend_process() -> Result<(Child, String), String> {
         };
         command
             .arg(root.join("app.py"))
-            .env("CLAUDEX_APP_DIR", &root)
-            .env("CLAUDEX_STATIC_DIR", root.join("static"));
+            .env("CLOUD_APP_DIR", &root)
+            .env("CLOUD_STATIC_DIR", root.join("static"));
         command
     };
 
@@ -218,8 +219,9 @@ fn start_backend_process() -> Result<(Child, String), String> {
         let executable = std::env::current_exe()
             .map_err(|error| error.to_string())?
             .parent()
-            .ok_or("Could not locate the Cloud application directory.")?
+            .ok_or("Could not locate the CLOUD application directory.")?
             .join("resources/backend")
+            // legacy alias: existing packaged builds use the claudex-backend sidecar name.
             .join(if cfg!(windows) {
                 "claudex-backend.exe"
             } else {
@@ -238,20 +240,20 @@ fn start_backend_process() -> Result<(Child, String), String> {
     command.current_dir(&root);
 
     command
-        .env("CLAUDEX_PORT", port.to_string())
-        .env("CLAUDEX_HOST", "127.0.0.1")
-        .env("CLAUDEX_DATA_DIR", &data_dir)
-        .env("CLAUDEX_ENV_FILE", current_app_data.join(".env"))
-        .env("CLAUDEX_LEGACY_DATA_DIR", legacy_app_data.join("data"))
-        .env("CLAUDEX_LEGACY_ENV_FILE", legacy_app_data.join(".env"))
-        .env("CLAUDEX_MIGRATION_STATUS_FILE", &migration_status)
+        .env("CLOUD_PORT", port.to_string())
+        .env("CLOUD_HOST", "127.0.0.1")
+        .env("CLOUD_DATA_DIR", &data_dir)
+        .env("CLOUD_ENV_FILE", current_app_data.join(".env"))
+        .env("CLOUD_LEGACY_DATA_DIR", legacy_app_data.join("data"))
+        .env("CLOUD_LEGACY_ENV_FILE", legacy_app_data.join(".env"))
+        .env("CLOUD_MIGRATION_STATUS_FILE", &migration_status)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
 
     let mut child = command
         .spawn()
-        .map_err(|error| format!("Could not start the Cloud Python backend: {error}"))?;
+        .map_err(|error| format!("Could not start the CLOUD Python backend: {error}"))?;
     let address = format!("127.0.0.1:{port}");
     let deadline = Instant::now() + Duration::from_secs(30);
 
@@ -264,7 +266,7 @@ fn start_backend_process() -> Result<(Child, String), String> {
                 return Err(message);
             }
             return Err(format!(
-                "Cloud Python backend exited during startup ({status})."
+                "CLOUD Python backend exited during startup ({status})."
             ));
         }
         thread::sleep(Duration::from_millis(150));
@@ -272,12 +274,12 @@ fn start_backend_process() -> Result<(Child, String), String> {
 
     let _ = child.kill();
     let _ = child.wait();
-    Err("Cloud backend did not start within 30 seconds.".into())
+    Err("CLOUD backend did not start within 30 seconds.".into())
 }
 
 fn main() -> iced::Result {
     iced::application(App::new, App::update, App::view)
-        .title("Cloud")
+        .title("CLOUD")
         .theme(|_| Theme::Dark)
         .window(iced::window::Settings {
             size: iced::Size::new(1120.0, 780.0),

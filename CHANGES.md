@@ -11,7 +11,7 @@
 - Add versioned SQLite schema initialization, broader security tests, Python 3.11–3.13 CI, coverage, dependency auditing, CodeQL, Dependabot, and contribution templates.
 
 - Require a configured access token for API requests, including requests that appear to come from loopback clients.
-- Add configurable `TrustedHostMiddleware` allowed hosts through `CLAUDEX_ALLOWED_HOSTS`.
+- Add configurable `TrustedHostMiddleware` allowed hosts through `CLOUD_ALLOWED_HOSTS`.
 - Ensure SQLite connections close while preserving their transaction behavior.
 - Bound incoming and generated message sizes, and indicate when older context is omitted.
 - Handle settings-file write failures and sanitize API-key test errors.
@@ -20,7 +20,7 @@
 - Resolve public addresses, pin connections, revalidate redirect destinations, and enforce fetch size limits.
 - Run pytest, Ruff, and the JavaScript syntax check in GitHub Actions.
 - Add Docker packaging and document Linux, macOS, and Windows setup.
-- Rebrand user-facing clients and documentation as Cloud while retaining legacy storage identifiers for upgrades.
+- Rebrand user-facing clients and documentation as CLOUD while retaining legacy storage identifiers for upgrades.
 - Keep Android chat history in private on-device storage and add stateless streaming inference that does not persist the mobile transcript on the backend.
 - Document mobile prompt transmission to the configured inference service and provider.
 - Add local browser/desktop projects for organizing conversations, with SQLite migration support and project filtering.

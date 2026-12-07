@@ -4,13 +4,19 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="theme-color" content="#171717" />
-  <title>Cloud</title>
+  <title>CLOUD</title>
+  <script src="/static/storage-migration.js?v=20261207-cloud-identity-1"></script>
   <script>
+    window.CloudStorageMigration.migrate(localStorage, sessionStorage);
     if (window.__TAURI__?.core?.invoke) {
       const escapeHtml = value => String(value).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
-      const remoteUrl = localStorage.getItem('claudex_remote_url') || '';
-      const remoteToken = localStorage.getItem('claudex_remote_token') || '';
-      if (remoteUrl && remoteToken) window.__CLAUDEX_REMOTE_API__ = remoteUrl;
+      const remoteUrl = localStorage.getItem('cloud_remote_url') || '';
+      const remoteToken = localStorage.getItem('cloud_remote_token') || '';
+      if (remoteUrl && remoteToken) {
+        window.__CLOUD_REMOTE_API__ = remoteUrl;
+        // legacy alias: keep the old webview bridge working across cached shells.
+        window.__CLAUDEX_REMOTE_API__ = remoteUrl;
+      }
       document.addEventListener('submit', event => {
         if (event.target.id !== 'connect') return;
         event.preventDefault();
@@ -22,21 +28,25 @@
           document.getElementById('error').textContent = 'Use a secure HTTPS server origin without a path.'; return;
         }
         if (token.length < 32) { document.getElementById('error').textContent = 'The access token must contain at least 32 characters.'; return; }
-        localStorage.setItem('claudex_remote_url', url.origin);
-        localStorage.setItem('claudex_remote_token', token);
+        localStorage.setItem('cloud_remote_url', url.origin);
+        localStorage.setItem('cloud_remote_token', token);
         location.reload();
       });
       window.__TAURI__.core.invoke('start_backend').then(url => {
         if (url !== 'remote') { location.replace(url); return; }
+        window.__CLOUD_REMOTE_MODE__ = true;
+        window.dispatchEvent(new Event('cloud-remote-ready'));
+        // legacy alias: notify an older cached app script if it is still loaded.
         window.__CLAUDEX_REMOTE_MODE__ = true;
         window.dispatchEvent(new Event('claudex-remote-ready'));
         if (remoteUrl && remoteToken) return;
-        document.documentElement.innerHTML = '<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#171717"><title>Connect Cloud</title></head><body style="margin:0;background:#171717;color:#eee;font:14px system-ui;display:grid;place-items:center;min-height:100dvh"><form id="connect" style="width:min(420px,calc(100% - 40px));display:grid;gap:12px;padding:24px;background:#222;border:1px solid #383838;border-radius:16px"><h1 style="font-size:22px;margin:0">Connect to Cloud</h1><p style="color:#aaa;line-height:1.5;margin:0">Enter your Cloud server’s HTTPS address and access token. Your token is stored only on this device.</p><label>Server URL<input id="server" type="url" required placeholder="https://cloud.example.com" style="display:block;box-sizing:border-box;width:100%;margin-top:6px;padding:11px;background:#171717;color:#eee;border:1px solid #444;border-radius:8px"></label><label>Access token<input id="token" type="password" required autocomplete="off" style="display:block;box-sizing:border-box;width:100%;margin-top:6px;padding:11px;background:#171717;color:#eee;border:1px solid #444;border-radius:8px"></label><div id="error" style="color:#f18d92"></div><button style="height:40px;border:0;border-radius:8px;background:#d9eaff;color:#15191e;font-weight:600">Connect</button></form></body>';
+        document.documentElement.innerHTML = '<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#171717"><title>Connect CLOUD</title></head><body style="margin:0;background:#171717;color:#eee;font:14px system-ui;display:grid;place-items:center;min-height:100dvh"><form id="connect" style="width:min(420px,calc(100% - 40px));display:grid;gap:12px;padding:24px;background:#222;border:1px solid #383838;border-radius:16px"><h1 style="font-size:22px;margin:0">Connect to CLOUD</h1><p style="color:#aaa;line-height:1.5;margin:0">Enter your CLOUD server’s HTTPS address and access token. Your token is stored only on this device.</p><label>Server URL<input id="server" type="url" required placeholder="https://cloud.example.com" style="display:block;box-sizing:border-box;width:100%;margin-top:6px;padding:11px;background:#171717;color:#eee;border:1px solid #444;border-radius:8px"></label><label>Access token<input id="token" type="password" required autocomplete="off" style="display:block;box-sizing:border-box;width:100%;margin-top:6px;padding:11px;background:#171717;color:#eee;border:1px solid #444;border-radius:8px"></label><div id="error" style="color:#f18d92"></div><button style="height:40px;border:0;border-radius:8px;background:#d9eaff;color:#15191e;font-weight:600">Connect</button></form></body>';
       }).catch(error => {
-        document.documentElement.innerHTML = '<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Cloud</title></head><body style="margin:0;background:#171717;color:#ddd;font:14px system-ui;display:grid;place-items:center;height:100vh"><div>Cloud could not start: <small style="color:#aaa">' + escapeHtml(error) + '</small></div></body>';
+        document.documentElement.innerHTML = '<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>CLOUD</title></head><body style="margin:0;background:#171717;color:#ddd;font:14px system-ui;display:grid;place-items:center;height:100vh"><div>CLOUD could not start: <small style="color:#aaa">' + escapeHtml(error) + '</small></div></body>';
       });
     }
   </script>
+  <!-- legacy alias: keep the existing bookmarked and cached logo asset URL. -->
   <link rel="icon" type="image/svg+xml" href="/static/claude-mark.svg?v=20261116-browser-favicon-1" />
   <link rel="stylesheet" href="/static/app.css?v=20261117-readable-citations-1" />
   <script>
@@ -45,14 +55,14 @@
   <script defer src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js" integrity="sha384-/TQbtLCAerC3jgaim+N78RZSDYV7ryeoBCVqTuzRrFec2akfBkHS7ACQ3PQhvMVi" crossorigin="anonymous"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/dompurify@3.2.6/dist/purify.min.js" integrity="sha384-JEyTNhjM6R1ElGoJns4U2Ln4ofPcqzSsynQkmEc/KGy6336qAZl70tDLufbkla+3" crossorigin="anonymous"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-chtml.js" integrity="sha384-AHAnt9ZhGeHIrydA1Kp1L7FN+2UosbF7RQg6C+9Is/a7kDpQ1684C2iH2VWil6r4" crossorigin="anonymous"></script>
-  <script defer src="/static/app.js?v=20261207-local-projects-1"></script>
+  <script defer src="/static/app.js?v=20261207-cloud-identity-1"></script>
 </head>
 <body class="welcome-mode">
 <input id="autoThink" type="checkbox" checked hidden />
 <div class="app-shell">
   <aside class="sidebar" id="sidebar">
     <div class="sidebar-top">
-      <button class="brand" id="homeButton" aria-label="Cloud home"><img class="brand-claude-mark" src="/static/claude-mark.svg?v=20261116-claude-blue" alt="" aria-hidden="true"><span>Cloud</span></button>
+      <button class="brand" id="homeButton" aria-label="CLOUD home"><img class="brand-claude-mark" src="/static/claude-mark.svg?v=20261116-claude-blue" alt="" aria-hidden="true"><span>CLOUD</span></button>
       <button class="icon-button" id="closeSidebar" aria-label="Close sidebar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
     </div>
     <button class="new-chat-btn" id="newChatWide"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h10M14 4h6v6M20 4 11 13m0 0-1 4 4-1"/></svg><span>New chat</span></button>
@@ -82,7 +92,7 @@
       </div>
       <div class="composer-area">
         <div class="composer-shell">
-          <textarea id="promptInput" rows="1" placeholder="How can I help you today?" aria-label="Message Cloud"></textarea>
+          <textarea id="promptInput" rows="1" placeholder="How can I help you today?" aria-label="Message CLOUD"></textarea>
           <div class="composer-bottom">
             <div class="composer-left-controls">
               <div class="add-files-control">
@@ -118,7 +128,7 @@
           <button class="suggestion-chip" data-prompt="Help me design and implement a software solution."><span>‹/›</span> Code</button>
           <button class="suggestion-chip" data-prompt="Help me plan something in my life."><span>☕</span> Life stuff</button>
         </div>
-        <div class="disclaimer">Cloud can make mistakes. Check important information against reliable sources.</div>
+        <div class="disclaimer">CLOUD can make mistakes. Check important information against reliable sources.</div>
       </div>
     </section>
   </main>
@@ -127,18 +137,18 @@
 <div class="modal-backdrop" id="settingsModal" aria-hidden="true">
   <section class="modal-card" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
     <button class="modal-close" data-close="settingsModal" aria-label="Close">×</button>
-    <div class="modal-kicker">CLAUDEX SETTINGS</div>
+    <div class="modal-kicker">CLOUD SETTINGS</div>
     <h2 id="settingsTitle">Model and preferences</h2>
-    <p class="modal-copy">Cloud uses NVIDIA-hosted models. This application does not connect to Anthropic Claude.</p>
+    <p class="modal-copy">CLOUD uses NVIDIA-hosted models. This application does not connect to Anthropic Claude.</p>
     <label class="field-label" for="apiKey">NVIDIA API key</label>
     <div class="key-input-wrap"><input type="password" id="apiKey" autocomplete="off" placeholder="nvapi-…"/><button id="showKey" class="reveal-btn" type="button">Show</button></div>
     <div class="field-help" id="keyHelp"></div>
     <section class="mobile-connection-settings" id="mobileConnectionSettings" hidden>
       <label class="field-label" for="remoteServerUrl">Mobile server URL</label>
-      <input id="remoteServerUrl" class="server-input" type="url" placeholder="https://claudex.example.com" autocomplete="url" />
+      <input id="remoteServerUrl" class="server-input" type="url" placeholder="https://cloud.example.com" autocomplete="url" />
       <label class="field-label" for="remoteAccessToken">Mobile access token</label>
       <input id="remoteAccessToken" class="server-input" type="password" placeholder="32+ character token" autocomplete="off" />
-      <div class="field-help">The mobile app connects to your Cloud inference service over HTTPS. Chat history stays on this device; prompts are sent for inference.</div>
+      <div class="field-help">The mobile app connects to your CLOUD inference service over HTTPS. Chat history stays on this device; prompts are sent for inference.</div>
       <button id="saveMobileConnection" class="secondary-btn" type="button">Save mobile connection</button>
     </section>
     <label class="field-label" for="displayName">Your name (optional)</label>
@@ -151,7 +161,7 @@
   <section class="modal-card memory-card" role="dialog" aria-modal="true" aria-labelledby="memoryTitle">
     <button class="modal-close" data-close="memoryModal" aria-label="Close">×</button>
     <div class="modal-kicker">PERSONAL CONTEXT</div><h2 id="memoryTitle">Saved memory</h2>
-    <p class="modal-copy">Cloud keeps selected project context and stable preferences, not every message.</p>
+    <p class="modal-copy">CLOUD keeps selected project context and stable preferences, not every message.</p>
     <div class="memory-list" id="memoryList"></div>
     <div class="modal-actions"><button class="danger-btn" id="clearMemories" type="button">Clear memory</button><button class="secondary-btn" data-close="memoryModal" type="button">Done</button></div>
   </section>

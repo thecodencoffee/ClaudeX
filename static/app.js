@@ -1,7 +1,8 @@
 const $ = (id) => document.getElementById(id);
+window.CloudStorageMigration.migrate(localStorage, sessionStorage);
 const nativeFetch = window.fetch.bind(window);
-const configuredApiOrigin = localStorage.getItem('claudex_remote_url') || '';
-const configuredApiToken = localStorage.getItem('claudex_remote_token') || '';
+const configuredApiOrigin = localStorage.getItem('cloud_remote_url') || '';
+const configuredApiToken = localStorage.getItem('cloud_remote_token') || '';
 window.fetch = async (input, init={}) => {
   const sourceUrl = input instanceof Request ? input.url : String(input);
   const parsed = new URL(sourceUrl, location.href);
@@ -16,16 +17,16 @@ window.fetch = async (input, init={}) => {
     const requestInput = requestTemplate ? new Request(target.href, requestTemplate.clone()) : target.href;
     return {requestInput, options: {...init, headers}};
   };
-  const token = remoteMode ? configuredApiToken : sessionStorage.getItem('claudex_local_access_token');
+  const token = remoteMode ? configuredApiToken : sessionStorage.getItem('cloud_local_access_token');
   let request = makeRequest(token);
   let response = await nativeFetch(request.requestInput, request.options);
   if (remoteMode || response.status !== 401 || target.origin !== location.origin) return response;
-  const enteredToken = window.prompt('This Cloud server requires an access token. Enter the server token:');
+  const enteredToken = window.prompt('This CLOUD server requires an access token. Enter the server token:');
   if (!enteredToken) return response;
-  sessionStorage.setItem('claudex_local_access_token', enteredToken.trim());
+  sessionStorage.setItem('cloud_local_access_token', enteredToken.trim());
   request = makeRequest(enteredToken.trim());
   response = await nativeFetch(request.requestInput, request.options);
-  if (response.status === 401) sessionStorage.removeItem('claudex_local_access_token');
+  if (response.status === 401) sessionStorage.removeItem('cloud_local_access_token');
   return response;
 };
 let activeConversation = null;
@@ -52,7 +53,7 @@ function hideModal(id){$(id).classList.remove('open');$(id).setAttribute('aria-h
 let deleteConfirmResolver=null;
 function confirmDeleteChat(title){$('deleteConfirmTitle').textContent='Delete this chat?';$('deleteConfirmName').textContent=title||'Chat';showModal('deleteConfirmModal');requestAnimationFrame(()=>$('cancelDeleteChat').focus());return new Promise(resolve=>{deleteConfirmResolver=resolve;});}
 function settleDeleteChatConfirmation(confirmed){hideModal('deleteConfirmModal');if(deleteConfirmResolver){const resolve=deleteConfirmResolver;deleteConfirmResolver=null;resolve(confirmed);}}
-function greeting(){const hour=new Date().getHours();const part=hour<12?'morning':hour<18?'afternoon':'evening';const name=(localStorage.getItem('claudex_display_name')||'').trim();return `Good ${part}${name?', '+name:''}.`;}
+function greeting(){const hour=new Date().getHours();const part=hour<12?'morning':hour<18?'afternoon':'evening';const name=(localStorage.getItem('cloud_display_name')||'').trim();return `Good ${part}${name?', '+name:''}.`;}
 function modelName(model){return modelCatalog[model]?.name||model?.replace(/^nvidia\//,'')||'Choose model';}
 function defaultEffort(model){const efforts=modelCatalog[model]?.efforts||['Medium'];return efforts.includes('Medium')?'Medium':efforts.includes('High')?'High':efforts[efforts.length-1];}
 function setComposerModel(model){selectedModel=model;$('modelPickerName').textContent=modelName(model);$('modelEffortLabel').textContent=selectedEffort;$('modelPicker').title=modelName(model)+' · '+selectedEffort+' effort';}
@@ -106,7 +107,7 @@ function safeMarkdown(text){
   text=normalizePathFormatting(text);
   const mathExpressions=[];
   const mathPattern=/\\\[[\s\S]+?\\\]|\\\([\s\S]+?\\\)|\$\$[\s\S]+?\$\$|(?<!\\)\$(?!\s)[^$\n]+?(?<!\s)\$(?!\$)/g;
-  text=String(text||'').replace(mathPattern,expression=>{const token=`CLAUDEXMATHPLACEHOLDER${mathExpressions.length}END`;mathExpressions.push([token,expression]);return token;});
+  text=String(text||'').replace(mathPattern,expression=>{const token=`CLOUDMATHPLACEHOLDER${mathExpressions.length}END`;mathExpressions.push([token,expression]);return token;});
   if(!window.marked||!window.DOMPurify){let fallback=escapeHtml(text).replaceAll('\n','<br>');for(const [token,expression] of mathExpressions)fallback=fallback.replaceAll(token,escapeHtml(expression));return fallback;}
   const raw=window.marked.parse(text,{gfm:true,breaks:false});
   const clean=window.DOMPurify.sanitize(raw,{USE_PROFILES:{html:true}});
@@ -175,7 +176,7 @@ function createMessage(role,content='',attachments=[],messageId=null){
   const avatar=document.createElement('div');avatar.className='message-avatar'+(role==='assistant'?' assistant-avatar':'');
   if(role==='assistant')avatar.innerHTML='<span class="orbit-dot orbit-one"></span><span class="orbit-dot orbit-two"></span><span class="orbit-dot orbit-three"></span>';
   const body=document.createElement('div');body.className='message-body';
-  const label=document.createElement('div');label.className='message-label';label.textContent=role==='assistant'?'Cloud':'';
+  const label=document.createElement('div');label.className='message-label';label.textContent=role==='assistant'?'CLOUD':'';
   const trace=document.createElement('section');trace.className='research-activity';trace.hidden=true;
   const text=document.createElement('div');text.className='message-text';
   if(role==='user')text.textContent=content;else{text.innerHTML=safeMarkdown(content);typeset(text);}
@@ -305,7 +306,7 @@ function finishResearchTool(message,event){
   }else if(tool==='numerical_experiment'){
     const note=document.createElement('p');note.textContent=`${summary.valid_samples||0} valid points; ${summary.within_tolerance||0} within tolerance. Computational result, not a physical measurement.`;target.appendChild(note);
   }else if(tool==='create_pdf'&&summary.download_url){
-    const link=document.createElement('a');link.className='research-source-row generated-file-link';link.href=summary.download_url;link.download=summary.filename||'claudex-document.pdf';link.textContent='Download '+(summary.filename||'PDF document');target.appendChild(link);
+    const link=document.createElement('a');link.className='research-source-row generated-file-link';link.href=summary.download_url;link.download=summary.filename||'cloud-document.pdf';link.textContent='Download '+(summary.filename||'PDF document');target.appendChild(link);
   }else{
     const note=document.createElement('p');note.textContent=summary.result||summary.operation||'Calculation completed.';target.appendChild(note);
   }
@@ -317,9 +318,9 @@ async function loadConfig(){
   if(config.data_migration_warning)toast(config.data_migration_warning,true);
   modelCatalog=config.models||{};selectedModel=config.model;selectedEffort=config.effort||defaultEffort(config.model);$('autoThink').checked=config.auto_think;
   $('effortValue').textContent=selectedEffort;setComposerModel(config.model);renderModelMenu();
-  $('keyHelp').textContent=config.has_api_key?'A key is saved locally. Enter a new key only to replace it.':'Add your NVIDIA API key to use Cloud.';
+  $('keyHelp').textContent=config.has_api_key?'A key is saved locally. Enter a new key only to replace it.':'Add your NVIDIA API key to use CLOUD.';
   $('apiKey').placeholder=config.has_api_key?'Saved locally · enter a new key to replace':'nvapi-…';
-  $('displayName').value=localStorage.getItem('claudex_display_name')||'';
+  $('displayName').value=localStorage.getItem('cloud_display_name')||'';
   if(!config.has_api_key)showModal('settingsModal');
 }
 async function loadProjects(){
@@ -329,13 +330,13 @@ async function loadProjects(){
   const entries=[{id:'all',name:'All chats'},{id:'unfiled',name:'Unfiled'},...projects];
   entries.forEach(project=>{const row=document.createElement('div');row.className='project-row';const button=document.createElement('button');button.type='button';button.className='project-item'+(selectedProjectId===project.id?' selected':'');button.textContent=project.name;button.title=project.name;button.setAttribute('aria-pressed',String(selectedProjectId===project.id));button.onclick=()=>selectProject(project.id);row.appendChild(button);if(projects.some(item=>item.id===project.id)){const actions=document.createElement('button');actions.type='button';actions.className='project-actions';actions.textContent='⋯';actions.title=`Actions for ${project.name}`;actions.setAttribute('aria-label',`Actions for ${project.name}`);actions.onclick=event=>{event.stopPropagation();showProjectActions(project);};row.appendChild(actions);}list.appendChild(row);});
 }
-async function selectProject(projectId){if(isSending)return;selectedProjectId=projectId;localStorage.setItem('cloud_selected_project',projectId);activeConversation=null;pendingAttachments=[];renderPendingAttachments();sessionStorage.removeItem('claudex_active_conversation');showWelcome();await loadProjects();await loadConversations();$('sidebar').classList.remove('open');}
+async function selectProject(projectId){if(isSending)return;selectedProjectId=projectId;localStorage.setItem('cloud_selected_project',projectId);activeConversation=null;pendingAttachments=[];renderPendingAttachments();sessionStorage.removeItem('cloud_active_conversation');showWelcome();await loadProjects();await loadConversations();$('sidebar').classList.remove('open');}
 async function createProject(){const name=window.prompt('Project name');if(name===null)return;const clean=name.trim();if(!clean)return;try{const response=await fetch('/api/projects',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:clean})});const data=await response.json();if(!response.ok)throw new Error(data.detail||'Could not create project.');await selectProject(data.id);toast('Project created.');}catch(error){toast(error.message,true);}}
 async function showProjectActions(project){const action=window.prompt(`Project: ${project.name}\nType rename or delete.`);if(action===null)return;if(action.trim().toLowerCase()==='rename'){const name=window.prompt('New project name',project.name);if(name===null)return;try{const response=await fetch(`/api/projects/${encodeURIComponent(project.id)}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name.trim()})});const data=await response.json();if(!response.ok)throw new Error(data.detail||'Could not rename project.');await loadProjects();toast('Project renamed.');}catch(error){toast(error.message,true);}return;}if(action.trim().toLowerCase()==='delete'&&window.confirm(`Delete “${project.name}”? Its chats will remain under Unfiled.`)){try{const response=await fetch(`/api/projects/${encodeURIComponent(project.id)}`,{method:'DELETE'});const data=await response.json();if(!response.ok)throw new Error(data.detail||'Could not delete project.');if(selectedProjectId===project.id){selectedProjectId='unfiled';localStorage.setItem('cloud_selected_project','unfiled');}await loadProjects();await loadConversations();toast('Project deleted. Its chats remain under Unfiled.');}catch(error){toast(error.message,true);}}}
 async function loadConversations(){
   const query=selectedProjectId==='all'?'':`?project_id=${encodeURIComponent(selectedProjectId)}`;const response=await fetch('/api/conversations'+query,{cache:'no-store'});const conversations=await response.json();const list=$('conversationList');list.innerHTML='';
   // Defend against stale servers or cached API payloads that still contain
-  // abandoned placeholder rows from an older Cloud build.
+  // abandoned placeholder rows from an older CLOUD build.
   const visibleConversations=conversations.filter(conversation=>(conversation.preview||'').trim().length>0);
   visibleConversations.forEach(conversation=>list.appendChild(createConversationRow(conversation)));
 }
@@ -354,16 +355,16 @@ function createConversationRow(conversation){
   row.append(open,menuButton,menu);return row;
 }
 async function renameConversation(conversation){const title=window.prompt('Edit chat name',conversation.title||'Chat');if(title===null)return;const clean=title.trim();if(!clean){toast('Chat name cannot be empty.',true);return;}if(Array.from(clean).length>120){toast('Chat names can contain up to 120 characters.',true);return;}try{const response=await fetch(`/api/conversations/${encodeURIComponent(conversation.id)}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:clean})});const data=await response.json();if(!response.ok)throw new Error(data.detail||'Could not rename this chat.');if(activeConversation===conversation.id)$('workspaceTitle').textContent=data.title;await loadConversations();}catch(error){toast(error.message,true);}}
-async function deleteConversation(conversation){if(!await confirmDeleteChat(conversation.title))return;try{const response=await fetch(`/api/conversations/${encodeURIComponent(conversation.id)}`,{method:'DELETE'});const data=await response.json();if(!response.ok)throw new Error(data.detail||'Could not delete this chat.');if(activeConversation===conversation.id){activeConversation=null;pendingAttachments=[];renderPendingAttachments();sessionStorage.removeItem('claudex_active_conversation');showWelcome();}await loadConversations();toast('Chat permanently deleted.');}catch(error){toast(error.message,true);}}
-function startNewChat(){if(isSending)return;activeConversation=null;pendingAttachments=[];renderPendingAttachments();sessionStorage.removeItem('claudex_active_conversation');showWelcome();loadConversations();$('promptInput').focus();}
+async function deleteConversation(conversation){if(!await confirmDeleteChat(conversation.title))return;try{const response=await fetch(`/api/conversations/${encodeURIComponent(conversation.id)}`,{method:'DELETE'});const data=await response.json();if(!response.ok)throw new Error(data.detail||'Could not delete this chat.');if(activeConversation===conversation.id){activeConversation=null;pendingAttachments=[];renderPendingAttachments();sessionStorage.removeItem('cloud_active_conversation');showWelcome();}await loadConversations();toast('Chat permanently deleted.');}catch(error){toast(error.message,true);}}
+function startNewChat(){if(isSending)return;activeConversation=null;pendingAttachments=[];renderPendingAttachments();sessionStorage.removeItem('cloud_active_conversation');showWelcome();loadConversations();$('promptInput').focus();}
 async function openConversation(id){
-  const response=await fetch('/api/conversations/'+id);if(!response.ok){sessionStorage.removeItem('claudex_active_conversation');activeConversation=null;showWelcome();return;}
-  const data=await response.json();if(selectedProjectId==='all'||(data.conversation.project_id||null)!==(selectedProjectId==='unfiled'?null:selectedProjectId)){selectedProjectId=data.conversation.project_id||'unfiled';localStorage.setItem('cloud_selected_project',selectedProjectId);await loadProjects();}activeConversation=id;pendingAttachments=data.pending_attachments||[];renderPendingAttachments();sessionStorage.setItem('claudex_active_conversation',id);$('workspaceTitle').textContent=data.conversation.title||'Chat';$('messageFeed').innerHTML='';
+  const response=await fetch('/api/conversations/'+id);if(!response.ok){sessionStorage.removeItem('cloud_active_conversation');activeConversation=null;showWelcome();return;}
+  const data=await response.json();if(selectedProjectId==='all'||(data.conversation.project_id||null)!==(selectedProjectId==='unfiled'?null:selectedProjectId)){selectedProjectId=data.conversation.project_id||'unfiled';localStorage.setItem('cloud_selected_project',selectedProjectId);await loadProjects();}activeConversation=id;pendingAttachments=data.pending_attachments||[];renderPendingAttachments();sessionStorage.setItem('cloud_active_conversation',id);$('workspaceTitle').textContent=data.conversation.title||'Chat';$('messageFeed').innerHTML='';
   if(!data.messages.length){showWelcome();$('workspaceTitle').textContent=data.conversation.title||'New chat';}
   const activityByAssistant=groupResearchEvents(data.events);
   data.messages.forEach(saved=>{const message=createMessage(saved.role,saved.content,saved.attachments||[],saved.id);if(saved.role==='assistant')restoreResearchActivity(message,activityByAssistant.get(String(saved.id)));});await loadConversations();
 }
-async function ensureConversation(){if(activeConversation)return activeConversation;const projectId=selectedProjectId!=='all'&&selectedProjectId!=='unfiled'?selectedProjectId:null;const response=await fetch('/api/conversations',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({project_id:projectId})});const data=await response.json();activeConversation=data.id;sessionStorage.setItem('claudex_active_conversation',data.id);return data.id;}
+async function ensureConversation(){if(activeConversation)return activeConversation;const projectId=selectedProjectId!=='all'&&selectedProjectId!=='unfiled'?selectedProjectId:null;const response=await fetch('/api/conversations',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({project_id:projectId})});const data=await response.json();activeConversation=data.id;sessionStorage.setItem('cloud_active_conversation',data.id);return data.id;}
 async function sendMessage(options={}){
   if(isSending||isUploadingFiles)return;const typedPrompt=options.editedText??$('promptInput').value;const hasFiles=!options.messageId&&pendingAttachments.length>0;if(!typedPrompt.trim()&&!hasFiles)return;
   const sendingAttachments=options.messageId?[]:[...pendingAttachments];
@@ -401,7 +402,7 @@ async function sendMessage(options={}){
       }
     }
     assistant.row.classList.remove('processing');assistant.avatar.classList.remove('processing');assistant.actions.hidden=false;if(!currentAssistantText)assistant.text.textContent='No response text was received.';await loadConversations();
-  }catch(error){assistant.row.classList.remove('processing');assistant.avatar.classList.remove('processing');assistant.actions.hidden=false;assistant.trace.classList.remove('research-working');assistant.lastTool?.details.classList.remove('is-active');const message='**Cloud encountered an error**\n\n'+String(error.message||error);currentAssistantText+=(currentAssistantText?'\n\n':'')+message;renderAssistant(assistant,currentAssistantText);addResearchStatus(assistant,'Request failed: '+String(error.message||error),false);toast('Cloud request failed.',true);}
+  }catch(error){assistant.row.classList.remove('processing');assistant.avatar.classList.remove('processing');assistant.actions.hidden=false;assistant.trace.classList.remove('research-working');assistant.lastTool?.details.classList.remove('is-active');const message='**CLOUD encountered an error**\n\n'+String(error.message||error);currentAssistantText+=(currentAssistantText?'\n\n':'')+message;renderAssistant(assistant,currentAssistantText);addResearchStatus(assistant,'Request failed: '+String(error.message||error),false);toast('CLOUD request failed.',true);}
   finally{isSending=false;$('promptInput').disabled=false;updateSendState();$('promptInput').focus();await loadConversations();}
 }
 async function saveSettings(){
@@ -429,22 +430,25 @@ async function loadMemories(){
 function setMode(mode){researchMode=mode==='research';councilMode=mode==='council';$('chatMode').classList.toggle('selected',mode==='chat');$('researchMode').classList.toggle('selected',researchMode);$('councilMode').classList.toggle('selected',councilMode);$('councilMode').setAttribute('aria-pressed',String(councilMode));$('autoThink').checked=researchMode||councilMode;}
 
 function setupMobileConnectionSettings(){
-  if(!window.__CLAUDEX_REMOTE_MODE__)return;
+  // legacy alias: accept the old startup flag while cached native shells expire.
+  if(!(window.__CLOUD_REMOTE_MODE__ || window.__CLAUDEX_REMOTE_MODE__))return;
   const section=$('mobileConnectionSettings');section.hidden=false;
-  $('remoteServerUrl').value=localStorage.getItem('claudex_remote_url')||'';
-  $('remoteAccessToken').value=localStorage.getItem('claudex_remote_token')||'';
+  $('remoteServerUrl').value=localStorage.getItem('cloud_remote_url')||'';
+  $('remoteAccessToken').value=localStorage.getItem('cloud_remote_token')||'';
   $('saveMobileConnection').onclick=()=>{
     try{
       const url=new URL($('remoteServerUrl').value.trim());
       const token=$('remoteAccessToken').value.trim();
       if((url.protocol!=='https:'&&url.hostname!=='localhost')||url.pathname!=='/'||url.search||url.hash||url.username||url.password)throw new Error('Use a secure HTTPS server origin without a path.');
       if(token.length<32)throw new Error('The access token must contain at least 32 characters.');
-      localStorage.setItem('claudex_remote_url',url.origin);localStorage.setItem('claudex_remote_token',token);location.reload();
+      localStorage.setItem('cloud_remote_url',url.origin);localStorage.setItem('cloud_remote_token',token);location.reload();
     }catch(error){toast(error.message,true);}
   };
 }
+window.addEventListener('cloud-remote-ready',setupMobileConnectionSettings);
+// legacy alias: accept the event sent by an older cached webview shell.
 window.addEventListener('claudex-remote-ready',setupMobileConnectionSettings);
-if(window.__CLAUDEX_REMOTE_MODE__)setupMobileConnectionSettings();
+if(window.__CLOUD_REMOTE_MODE__ || window.__CLAUDEX_REMOTE_MODE__)setupMobileConnectionSettings();
 
 $('sendBtn').addEventListener('click',sendMessage);
 $('promptInput').addEventListener('input',()=>{autoResize();updateSendState();});
@@ -454,7 +458,7 @@ $('createProject').addEventListener('click',createProject);
 $('chatMode').addEventListener('click',()=>setMode('chat'));$('researchMode').addEventListener('click',()=>setMode('research'));$('councilMode').addEventListener('click',()=>setMode(councilMode?'chat':'council'));$('autoThink').addEventListener('change',()=>setMode($('autoThink').checked?'research':'chat'));
 $('settingsNav').addEventListener('click',()=>showModal('settingsModal'));$('saveSettings').addEventListener('click',saveSettings);$('testConnection').addEventListener('click',async()=>{if($('apiKey').value.trim())await saveSettings();$('connectionStatus').textContent='Checking NVIDIA connection…';try{const response=await fetch('/api/test-key',{method:'POST'});const data=await response.json();if(!response.ok)throw new Error(data.detail||'Connection failed');$('connectionStatus').textContent='NVIDIA connection is working.';toast('Connection successful.');}catch(error){$('connectionStatus').textContent=error.message;toast(error.message,true);}});
 $('showKey').addEventListener('click',()=>{const field=$('apiKey');field.type=field.type==='password'?'text':'password';$('showKey').textContent=field.type==='password'?'Show':'Hide';});
-$('displayName').addEventListener('change',()=>localStorage.setItem('claudex_display_name',$('displayName').value.trim().slice(0,48)));$('saveDisplayName').addEventListener('click',()=>{localStorage.setItem('claudex_display_name',$('displayName').value.trim().slice(0,48));toast('Greeting updated.');if(!$('messageFeed').querySelector('.message-row'))showWelcome();});
+$('displayName').addEventListener('change',()=>localStorage.setItem('cloud_display_name',$('displayName').value.trim().slice(0,48)));$('saveDisplayName').addEventListener('click',()=>{localStorage.setItem('cloud_display_name',$('displayName').value.trim().slice(0,48));toast('Greeting updated.');if(!$('messageFeed').querySelector('.message-row'))showWelcome();});
 $('clearMemories').addEventListener('click',async()=>{if(!confirm('Clear all saved context?'))return;await fetch('/api/memories',{method:'DELETE'});await loadMemories();toast('Saved context cleared.');});
 $('modelPicker').addEventListener('click',()=>{const open=$('modelMenu').hidden;closePickers();if(open){renderModelMenu();$('modelMenu').hidden=false;$('modelPicker').setAttribute('aria-expanded','true');}});
 $('effortPicker').addEventListener('click',()=>{const open=$('effortMenu').hidden;$('effortMenu').innerHTML='';renderEffortMenu();$('effortMenu').hidden=!open;$('effortPicker').setAttribute('aria-expanded',String(open));});
@@ -470,4 +474,4 @@ $('cancelDeleteChat').addEventListener('click',()=>settleDeleteChatConfirmation(
 document.addEventListener('click',event=>{const chip=event.target.closest('[data-prompt]');if(chip){$('promptInput').value=chip.dataset.prompt;autoResize();$('promptInput').focus();}});
 $('openSidebar').addEventListener('click',()=>$('sidebar').classList.add('open'));$('closeSidebar').addEventListener('click',()=>$('sidebar').classList.remove('open'));document.addEventListener('keydown',event=>{if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='u'){event.preventDefault();$('fileInput').click();}if(event.key==='Escape'){if(!$('deleteConfirmModal').hidden&&$('deleteConfirmModal').classList.contains('open'))settleDeleteChatConfirmation(false);$('sidebar').classList.remove('open');closePickers();$('addFilesMenu').hidden=true;$('addFiles').setAttribute('aria-expanded','false');}});
 
-(async()=>{try{await loadConfig();updateSendState();await loadProjects();await loadConversations();const saved=sessionStorage.getItem('claudex_active_conversation');if(saved)await openConversation(saved);else showWelcome();}catch(error){toast('Could not initialize Cloud: '+error.message,true);}})();
+(async()=>{try{await loadConfig();updateSendState();await loadProjects();await loadConversations();const saved=sessionStorage.getItem('cloud_active_conversation');if(saved)await openConversation(saved);else showWelcome();}catch(error){toast('Could not initialize CLOUD: '+error.message,true);}})();

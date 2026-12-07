@@ -1,4 +1,5 @@
 [package]
+# legacy alias: internal crate name is kept stable for build and lockfile compatibility.
 name = "claudex-desktop"
 version = "0.1.0"
 edition = "2024"
