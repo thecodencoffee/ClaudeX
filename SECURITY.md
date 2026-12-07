@@ -4,7 +4,7 @@ Cloud is experimental beta software. Do not expose an instance to an untrusted n
 
 ## Supported versions
 
-Security fixes are currently considered for the latest code on the `main` branch. No release has a separate support window yet; review the source and deployment changes before upgrading.
+Security fixes are currently considered for the latest code on the `dev` branch. No release has a separate support window yet; review the source and deployment changes before upgrading.
 
 ## Reporting a vulnerability
 
