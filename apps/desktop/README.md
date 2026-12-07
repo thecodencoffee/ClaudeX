@@ -10,7 +10,7 @@ From this directory, run:
 npm run desktop:dev
 ```
 
-The Iced launcher uses the repository `.venv` Python in debug builds when it is available, and falls back to `python` on Windows or `python3` on Linux. Configure NVIDIA credentials in Cloud settings as usual. Existing installations retain the legacy ClaudeX application-data folder so their local database and `.env` remain available after upgrading.
+The Iced launcher uses the repository `.venv` Python in debug builds when it is available, and falls back to `python` on Windows or `python3` on Linux. Configure NVIDIA credentials in Cloud settings as usual. On upgrade, the backend backs up and verifies a copy of data from the prior ClaudeX app-data folder when the new Cloud location is empty. The old folder is left intact; if verification fails, startup stops with an explanatory error. See [the identity migration guide](../../docs/IDENTITY_MIGRATION.md#every-historical-data-location) for paths and rollback steps.
 
 ## Release build
 

@@ -314,6 +314,7 @@ function finishResearchTool(message,event){
 
 async function loadConfig(){
   const response=await fetch('/api/config');const config=await response.json();
+  if(config.data_migration_warning)toast(config.data_migration_warning,true);
   modelCatalog=config.models||{};selectedModel=config.model;selectedEffort=config.effort||defaultEffort(config.model);$('autoThink').checked=config.auto_think;
   $('effortValue').textContent=selectedEffort;setComposerModel(config.model);renderModelMenu();
   $('keyHelp').textContent=config.has_api_key?'A key is saved locally. Enter a new key only to replace it.':'Add your NVIDIA API key to use Cloud.';

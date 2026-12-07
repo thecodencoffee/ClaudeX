@@ -34,6 +34,7 @@ from fastapi.staticfiles import StaticFiles
 from openai import OpenAI
 from pydantic import BaseModel, Field
 
+from tools.data_migration import migrate_data_directory as migrate_legacy_data
 from tools.file_services import (
     MAX_EXTRACTED_CHARS,
     MAX_FILE_COUNT,
@@ -82,10 +83,19 @@ _BUNDLE_ROOT = Path(getattr(sys, "_MEIPASS", _SOURCE_ROOT))
 ROOT = Path(os.environ.get("CLAUDEX_APP_DIR", _SOURCE_ROOT)).resolve()
 STATIC = Path(os.environ.get("CLAUDEX_STATIC_DIR", _BUNDLE_ROOT / "static")).resolve()
 DATA = Path(os.environ.get("CLAUDEX_DATA_DIR", ROOT / "data")).resolve()
-DATA.mkdir(exist_ok=True)
 ENV_FILE = Path(os.environ.get("CLAUDEX_ENV_FILE", ROOT / ".env")).resolve()
 DB_FILE = DATA / "claudex.sqlite3"
-load_dotenv(ENV_FILE, override=False)
+LEGACY_DATA_DIRS = [
+    Path(path).resolve()
+    for path in os.environ.get("CLAUDEX_LEGACY_DATA_DIR", "").split(os.pathsep)
+    if path
+]
+LEGACY_ENV_FILES = [
+    Path(path).resolve()
+    for path in os.environ.get("CLAUDEX_LEGACY_ENV_FILE", "").split(os.pathsep)
+    if path
+]
+DATA_MIGRATION_WARNING: str | None = None
 NVIDIA_BASE_URL = "https://integrate.api.nvidia.com/v1"
 MAX_USER_MESSAGE_CHARS = 32_000
 MAX_ASSISTANT_MESSAGE_CHARS = 64_000
@@ -204,6 +214,45 @@ def reasoning_parameters(model: str, effort: str) -> dict[str, Any]:
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    global DATA_MIGRATION_WARNING
+    migration = migrate_legacy_data(
+        data_dir=DATA,
+        env_file=ENV_FILE,
+        legacy_data_dirs=LEGACY_DATA_DIRS,
+        legacy_env_files=LEGACY_ENV_FILES,
+    )
+    DATA_MIGRATION_WARNING = migration.warning
+    if migration.status == "failed":
+        message = (
+            migration.warning
+            or "Legacy data migration failed; existing data was preserved."
+        )
+        status_file = Path(
+            os.environ.get(
+                "CLAUDEX_MIGRATION_STATUS_FILE",
+                DATA.parent / "data-migration-status.txt",
+            )
+        )
+        try:
+            status_file.write_text(message, encoding="utf-8")
+            os.chmod(status_file, 0o600)
+            migration_log = status_file.with_name("data-migration.log")
+            with migration_log.open("a", encoding="utf-8") as stream:
+                stream.write(f"{datetime.now(UTC).isoformat()} {message}\n")
+            os.chmod(migration_log, 0o600)
+        except OSError:
+            logger.error(
+                "Legacy data migration failed; unable to write the startup status file"
+            )
+        raise RuntimeError(message)
+    if migration.status in {"migrated", "recovered"}:
+        Path(
+            os.environ.get(
+                "CLAUDEX_MIGRATION_STATUS_FILE",
+                DATA.parent / "data-migration-status.txt",
+            )
+        ).unlink(missing_ok=True)
+    DATA.mkdir(parents=True, exist_ok=True)
     init_db()
     load_dotenv(ENV_FILE, override=False)
     host = os.environ.get("CLAUDEX_HOST", "127.0.0.1").lower()
@@ -1412,6 +1461,7 @@ def config():
         "council_reviewers": council_model_config(),
         "auto_think": get_bool_setting("AUTO_THINK", True),
         "auto_memory": get_bool_setting("AUTO_MEMORY", True),
+        "data_migration_warning": DATA_MIGRATION_WARNING,
     }
 
 

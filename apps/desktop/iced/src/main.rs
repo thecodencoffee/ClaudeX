@@ -175,12 +175,22 @@ fn app_data_dir() -> Result<PathBuf, String> {
     Ok(path)
 }
 
+fn legacy_app_data_dir() -> Result<PathBuf, String> {
+    let dirs = ProjectDirs::from("com", "ClaudeX", "ClaudeX")
+        .ok_or("Could not determine the previous Cloud user-data directory.")?;
+    Ok(dirs.data_dir().to_path_buf())
+}
+
 fn start_backend_process() -> Result<(Child, String), String> {
     let port = portpicker::pick_unused_port().ok_or("Could not reserve a local port.")?;
     #[cfg(debug_assertions)]
     let root = project_root();
     let data_dir = app_data_dir()?.join("data");
     std::fs::create_dir_all(&data_dir).map_err(|error| error.to_string())?;
+    let current_app_data = app_data_dir()?;
+    let legacy_app_data = legacy_app_data_dir()?;
+    let migration_status = current_app_data.join("data-migration-status.txt");
+    let _ = std::fs::remove_file(&migration_status);
 
     #[cfg(debug_assertions)]
     let mut command = {
@@ -231,7 +241,10 @@ fn start_backend_process() -> Result<(Child, String), String> {
         .env("CLAUDEX_PORT", port.to_string())
         .env("CLAUDEX_HOST", "127.0.0.1")
         .env("CLAUDEX_DATA_DIR", &data_dir)
-        .env("CLAUDEX_ENV_FILE", app_data_dir()?.join(".env"))
+        .env("CLAUDEX_ENV_FILE", current_app_data.join(".env"))
+        .env("CLAUDEX_LEGACY_DATA_DIR", legacy_app_data.join("data"))
+        .env("CLAUDEX_LEGACY_ENV_FILE", legacy_app_data.join(".env"))
+        .env("CLAUDEX_MIGRATION_STATUS_FILE", &migration_status)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
@@ -247,6 +260,9 @@ fn start_backend_process() -> Result<(Child, String), String> {
             return Ok((child, format!("http://{address}")));
         }
         if let Some(status) = child.try_wait().map_err(|error| error.to_string())? {
+            if let Ok(message) = std::fs::read_to_string(&migration_status) {
+                return Err(message);
+            }
             return Err(format!(
                 "Cloud Python backend exited during startup ({status})."
             ));

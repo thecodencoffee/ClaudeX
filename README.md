@@ -189,7 +189,7 @@ Open **http://127.0.0.1:8765**. The browser will ask for the access token. The n
 
 ## Desktop app (experimental; Linux and Windows)
 
-The Iced shell is written in Rust and runs the existing Python/FastAPI backend locally. The server binds to a free loopback port chosen at launch, and its database and `.env` are stored in the operating system's legacy ClaudeX application-data directory to preserve existing user data. Browser mode continues to use the project `data/` directory and `.env`.
+The Iced shell is written in Rust and runs the existing Python/FastAPI backend locally. The server binds to a free loopback port chosen at launch. On first launch after the data-directory change, Cloud makes a timestamped backup and verified copy of an existing ClaudeX desktop database and `.env` into the Cloud app-data directory; it leaves the original folder intact. Browser mode continues to use the project `data/` directory and `.env`. See [the identity migration guide](docs/IDENTITY_MIGRATION.md#every-historical-data-location) for exact locations and rollback steps.
 
 Build requirements:
 
